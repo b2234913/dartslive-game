@@ -104,6 +104,8 @@ export interface SpeechSegment {
   text: string
   pitch: number
   rate: number
+  /** Optional explicit dramatic silence (ms) after this segment before speaking the next */
+  pauseAfterMs?: number
 }
 
 export interface SpeechTone {
@@ -231,10 +233,24 @@ function pickEnglishVoice(): SpeechSynthesisVoice | null {
   )
 }
 
+let activeSpeechRunId = 0
+let pendingSpeechPauseTimer: number | null = null
+
+export function cancelPendingSpeech(): void {
+  activeSpeechRunId += 1
+  if (pendingSpeechPauseTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(pendingSpeechPauseTimer)
+    pendingSpeechPauseTimer = null
+  }
+}
+
 export function speakSegments(segments: SpeechSegment[]): void {
   if (!isSpeechSupported() || segments.length === 0) return
   const volume = getVoiceVolume()
   if (volume <= 0) return
+
+  cancelPendingSpeech()
+  const runId = activeSpeechRunId
 
   const synth = window.speechSynthesis
   synth.cancel()
@@ -242,7 +258,9 @@ export function speakSegments(segments: SpeechSegment[]): void {
   const voice = pickEnglishVoice()
   const lang = voice?.lang || 'en-US'
 
-  for (const seg of segments) {
+  const speakAt = (index: number) => {
+    if (runId !== activeSpeechRunId || index >= segments.length) return
+    const seg = segments[index]
     const utterance = new SpeechSynthesisUtterance(seg.text)
     utterance.lang = lang
     utterance.pitch = Math.min(2, Math.max(0.5, seg.pitch))
@@ -251,8 +269,27 @@ export function speakSegments(segments: SpeechSegment[]): void {
     if (voice) {
       utterance.voice = voice
     }
+
+    const nextIndex = index + 1
+    if (nextIndex < segments.length) {
+      const pauseMs = seg.pauseAfterMs ?? 0
+      utterance.onend = () => {
+        if (runId !== activeSpeechRunId) return
+        if (pauseMs > 0) {
+          pendingSpeechPauseTimer = window.setTimeout(() => {
+            pendingSpeechPauseTimer = null
+            speakAt(nextIndex)
+          }, pauseMs)
+        } else {
+          speakAt(nextIndex)
+        }
+      }
+    }
+
     synth.speak(utterance)
   }
+
+  speakAt(0)
 }
 
 export function speakEnglish(
@@ -300,6 +337,26 @@ export function announceBust(enabled: boolean): void {
   speakSegments([{ text: 'Bust', pitch: UNIFIED_VOICE_PITCH, rate: 0.96 }])
 }
 
+export const YOU_REQUIRE_PAUSE_MS = 450
+
+export function buildYouRequireSegments(
+  remainingScore: number,
+): SpeechSegment[] {
+  return [
+    {
+      text: 'You require',
+      pitch: UNIFIED_VOICE_PITCH,
+      rate: 0.96,
+      pauseAfterMs: YOU_REQUIRE_PAUSE_MS,
+    },
+    {
+      text: numberToEnglishWords(remainingScore),
+      pitch: UNIFIED_VOICE_PITCH,
+      rate: 0.95,
+    },
+  ]
+}
+
 export function buildYouRequireSpeech(remainingScore: number): string {
   return `You require ${numberToEnglishWords(remainingScore)}`
 }
@@ -309,13 +366,7 @@ export function announceYouRequire(
   enabled: boolean,
 ): void {
   if (!enabled || remainingScore <= 0) return
-  speakSegments([
-    {
-      text: buildYouRequireSpeech(remainingScore),
-      pitch: UNIFIED_VOICE_PITCH,
-      rate: 0.98,
-    },
-  ])
+  speakSegments(buildYouRequireSegments(remainingScore))
 }
 
 export function announceGameShot(matchWon: boolean, enabled: boolean): void {

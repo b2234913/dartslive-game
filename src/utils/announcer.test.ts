@@ -3,10 +3,12 @@ import { createDartHit } from '../board/dartsliveProtocol'
 import { evaluateRoundAward } from '../game/awards'
 import {
   buildRoundSpeechSegments,
+  buildYouRequireSegments,
   buildYouRequireSpeech,
   getEmotionTone,
   numberToEnglishWords,
   UNIFIED_VOICE_PITCH,
+  YOU_REQUIRE_PAUSE_MS,
 } from './announcer'
 
 describe('English 3-dart result announcer', () => {
@@ -95,10 +97,16 @@ describe('English 3-dart result announcer', () => {
     ])
   })
 
-  it('formats checkout callouts in English words ("You require ...")', () => {
+  it('formats checkout callouts with a dramatic pause before the score ("You require ... XXX")', () => {
     expect(buildYouRequireSpeech(40)).toBe('You require forty')
     expect(buildYouRequireSpeech(50)).toBe('You require fifty')
     expect(buildYouRequireSpeech(120)).toBe('You require one hundred twenty')
     expect(buildYouRequireSpeech(170)).toBe('You require one hundred seventy')
+
+    const segs180 = buildYouRequireSegments(180)
+    expect(segs180).toHaveLength(2)
+    expect(segs180[0].text).toBe('You require')
+    expect(segs180[0].pauseAfterMs).toBe(YOU_REQUIRE_PAUSE_MS)
+    expect(segs180[1].text).toBe('one hundred eighty')
   })
 })

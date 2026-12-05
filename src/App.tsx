@@ -97,6 +97,7 @@ import {
   announceGameShot,
   announceRoundResult,
   announceYouRequire,
+  cancelPendingSpeech,
   initSpeechVoices,
   isSpeechSupported,
   speakEnglish,
@@ -348,6 +349,7 @@ export default function App() {
       window.clearTimeout(requireAnnounceTimerRef.current)
       requireAnnounceTimerRef.current = null
     }
+    cancelPendingSpeech()
     setTurnTransition(null)
   }, [])
 
