@@ -1066,13 +1066,16 @@ export function GamePlayView({
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [expiredHitKey, setExpiredHitKey] = useState<number>(0)
 
-  // Show 1.1s zoomed dartboard hit animation whenever a dart lands
+  // Show 1.1s zoomed dartboard hit animation in 01 / Cricket / Practice.
+  // In Party mode, the circular dartboard IS the main stage, so keep it unobstructed
+  // to show live brick-fall physics, pirate blasts, and territory captures!
   const shouldShowHitPopup =
     !manualBoardOpen &&
     activeHit !== null &&
     hitPulseKey > 0 &&
     hitPulseKey !== expiredHitKey &&
-    match.activeLeg !== null
+    match.activeLeg !== null &&
+    match.activeLeg.kind !== 'party'
 
   useEffect(() => {
     if (!shouldShowHitPopup) return

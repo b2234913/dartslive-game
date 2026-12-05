@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { Bomb, Flame, Heart, Swords, Zap } from 'lucide-react'
 import { BOARD_NUMBERS_CLOCKWISE } from '../board/dartsliveProtocol'
 import { PIRATE_MAX_HP } from '../game/partyEngine'
@@ -312,6 +313,20 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
   const totalBricks = state.bricks.length
   const animKey = `${state.round}-${state.currentPlayerIndex}-${state.turnDarts.length}-${state.wallsCleared}`
 
+  const smashedBricks = state.bricks.filter((b) =>
+    state.lastSmashedBrickIds.includes(b.id),
+  )
+  const collapsedBricks = state.bricks.filter((b) =>
+    state.lastCollapsedBrickIds.includes(b.id),
+  )
+  const maxCollapsedRow = collapsedBricks.reduce(
+    (m, b) => Math.max(m, b.row),
+    0,
+  )
+  const lastDartPoints =
+    smashedBricks.length * 100 + collapsedBricks.length * 150
+  const hasHitEffect = smashedBricks.length > 0 || collapsedBricks.length > 0
+
   return (
     <div className="flex-1 min-h-0 flex flex-col items-center justify-center -translate-y-2 sm:-translate-y-3 px-4 sm:px-52 md:px-56 text-center">
       {/* Top Status Strip */}
@@ -327,8 +342,16 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
       </div>
 
       {/* Circular Dartboard Wireframe Overlaid Directly Over 2D Structural Brick Wall */}
-      <div className="w-[min(86vw,64vh,520px)] aspect-square shrink-0">
-        <svg viewBox="0 0 500 500" className="w-full h-full drop-shadow-2xl">
+      <div
+        key={hasHitEffect ? `shake-${animKey}` : 'idle'}
+        className={`w-[min(86vw,64vh,520px)] aspect-square shrink-0 ${
+          hasHitEffect ? 'animate-board-shake' : ''
+        }`}
+      >
+        <svg
+          viewBox="0 0 500 500"
+          className="w-full h-full drop-shadow-2xl overflow-visible"
+        >
           <defs>
             <clipPath id="brick-board-clip">
               <circle cx={CX} cy={CY} r={195} />
@@ -347,98 +370,42 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
           />
           <circle cx={CX} cy={CY} r={196} fill="#0a0f1d" />
 
-          {/* LAYER 1: 2D Masonry Brick Wall Filling 100% Behind the Circular Dartboard */}
+          {/* LAYER 1: Intact 2D Masonry Brick Wall Filling 100% Behind the Circular Dartboard */}
           <g clipPath="url(#brick-board-clip)">
-
             {state.bricks.map((b) => {
+              if (b.status !== 'intact') return null
               const col = BRICK_TIER_COLORS[b.tier] ?? BRICK_TIER_COLORS[0]
-              const isJustSmashed = state.lastSmashedBrickIds.includes(b.id)
-              const isJustCollapsed = state.lastCollapsedBrickIds.includes(b.id)
-
-              if (b.status === 'intact') {
-                return (
-                  <g key={b.id}>
-                    <rect
-                      x={b.x - b.w / 2}
-                      y={b.y - b.h / 2}
-                      width={b.w}
-                      height={b.h}
-                      rx={4}
-                      fill={col.fill}
-                      fillOpacity={0.86}
-                      stroke={col.stroke}
-                      strokeWidth="1.4"
-                    />
-                    {/* Subtle brick bevel highlight */}
-                    <line
-                      x1={b.x - b.w / 2 + 4}
-                      y1={b.y - b.h / 2 + 4}
-                      x2={b.x + b.w / 2 - 4}
-                      y2={b.y - b.h / 2 + 4}
-                      stroke="#ffffff"
-                      strokeOpacity="0.3"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                    />
-                  </g>
-                )
-              }
-
-              if (isJustSmashed) {
-                return (
+              return (
+                <g key={b.id}>
                   <rect
-                    key={`${b.id}-smash-${animKey}`}
                     x={b.x - b.w / 2}
                     y={b.y - b.h / 2}
                     width={b.w}
                     height={b.h}
-                    rx={4}
-                    fill="#ffffff"
-                    stroke="#fbbf24"
-                    strokeWidth="2"
-                    className="animate-brick-smash"
+                    rx={5}
+                    fill={col.fill}
+                    fillOpacity={0.88}
+                    stroke={col.stroke}
+                    strokeWidth="1.5"
                   />
-                )
-              }
-
-              if (isJustCollapsed) {
-                return (
-                  <rect
-                    key={`${b.id}-fall-${animKey}`}
-                    x={b.x - b.w / 2}
-                    y={b.y - b.h / 2}
-                    width={b.w}
-                    height={b.h}
-                    rx={4}
-                    fill="#f59e0b"
-                    stroke="#fef08a"
-                    strokeWidth="2"
-                    className="animate-brick-fall"
+                  {/* Subtle brick 3D top bevel highlight */}
+                  <line
+                    x1={b.x - b.w / 2 + 5}
+                    y1={b.y - b.h / 2 + 5}
+                    x2={b.x + b.w / 2 - 5}
+                    y2={b.y - b.h / 2 + 5}
+                    stroke="#ffffff"
+                    strokeOpacity="0.32"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
                   />
-                )
-              }
-
-              return null
+                </g>
+              )
             })}
-
-            {/* Blast Impact Ring */}
-            {state.lastImpactPoint && (
-              <circle
-                key={`impact-${animKey}`}
-                cx={state.lastImpactPoint.x}
-                cy={state.lastImpactPoint.y}
-                r={state.lastImpactPoint.radius}
-                fill="rgba(251, 191, 36, 0.16)"
-                stroke="#fde047"
-                strokeWidth="3"
-                strokeDasharray="6 4"
-              />
-            )}
           </g>
 
           {/* LAYER 2: Semi-Transparent Circular Dartboard Wireframe Overlay for Aiming */}
           <g className="pointer-events-none">
-            {/* Double / Triple / Bull rings */}
             <circle
               cx={CX}
               cy={CY}
@@ -493,7 +460,6 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
               strokeWidth="1.8"
             />
 
-            {/* 20 Radial Spider Wires + Real Dartboard Number Ring */}
             {BOARD_NUMBERS_CLOCKWISE.map((num, idx) => {
               const wireAngle = idx * 18 - 9
               const pIn = polarToCartesian(CX, CY, 30, wireAngle)
@@ -525,6 +491,130 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
                 </g>
               )
             })}
+          </g>
+
+          {/* LAYER 3 (UNCLIPPED): Flying Shattered Brick Shards + Gravity-Tumbling Collapsed Bricks! */}
+          <g className="pointer-events-none">
+            {/* Directly smashed bricks explode into 4 spinning shards each! */}
+            {smashedBricks.map((b) => {
+              const col = BRICK_TIER_COLORS[b.tier] ?? BRICK_TIER_COLORS[0]
+              const sw = b.w * 0.44
+              const sh = b.h * 0.44
+              const shards = [
+                { ox: -sw * 0.55, oy: -sh * 0.55, dx: -34, dy: -36, rot: -145 },
+                { ox: sw * 0.55, oy: -sh * 0.55, dx: 36, dy: -32, rot: 155 },
+                { ox: -sw * 0.55, oy: sh * 0.55, dx: -26, dy: -8, rot: -110 },
+                { ox: sw * 0.55, oy: sh * 0.55, dx: 28, dy: -6, rot: 120 },
+              ]
+              return (
+                <g key={`shards-${b.id}-${animKey}`}>
+                  {shards.map((s, si) => (
+                    <rect
+                      key={si}
+                      x={b.x + s.ox - sw / 2}
+                      y={b.y + s.oy - sh / 2}
+                      width={sw}
+                      height={sh}
+                      rx={3}
+                      fill={col.fill}
+                      stroke="#ffffff"
+                      strokeWidth="1.4"
+                      className="animate-brick-shard"
+                      style={
+                        {
+                          '--shard-dx': `${s.dx}px`,
+                          '--shard-dy': `${s.dy}px`,
+                          '--shard-rot': `${s.rot}deg`,
+                        } as CSSProperties
+                      }
+                    />
+                  ))}
+                </g>
+              )
+            })}
+
+            {/* Structurally collapsed bricks wobble & tumble down row-by-row with gravity! */}
+            {collapsedBricks.map((b) => {
+              const col = BRICK_TIER_COLORS[b.tier] ?? BRICK_TIER_COLORS[0]
+              // Deterministic pseudo-random tumble direction per brick
+              const dir = (b.row + b.col) % 2 === 0 ? 1 : -1
+              const dx = dir * (14 + ((b.col * 9) % 22))
+              const rot = dir * (28 + ((b.row * 13 + b.col * 7) % 34))
+              const delayMs = Math.max(0, maxCollapsedRow - b.row) * 75
+              return (
+                <g
+                  key={`fall-${b.id}-${animKey}`}
+                  className="animate-brick-fall"
+                  style={
+                    {
+                      '--fall-dx': `${dx}px`,
+                      '--fall-rot': `${rot}deg`,
+                      '--fall-delay': `${delayMs}ms`,
+                    } as CSSProperties
+                  }
+                >
+                  <rect
+                    x={b.x - b.w / 2}
+                    y={b.y - b.h / 2}
+                    width={b.w}
+                    height={b.h}
+                    rx={5}
+                    fill={col.fill}
+                    stroke="#fef08a"
+                    strokeWidth="2.2"
+                  />
+                  {/* Crack lines on collapsing brick */}
+                  <path
+                    d={`M ${b.x - 8} ${b.y - b.h / 2 + 4} L ${b.x + 2} ${b.y} L ${b.x - 4} ${b.y + b.h / 2 - 4}`}
+                    fill="none"
+                    stroke="#ffffff"
+                    strokeOpacity="0.7"
+                    strokeWidth="1.8"
+                  />
+                </g>
+              )
+            })}
+
+            {/* Impact Shockwave + Floating Score Pop */}
+            {state.lastImpactPoint && (
+              <g key={`impact-${animKey}`}>
+                <circle
+                  cx={state.lastImpactPoint.x}
+                  cy={state.lastImpactPoint.y}
+                  r={state.lastImpactPoint.radius}
+                  fill="rgba(251, 191, 36, 0.2)"
+                  stroke="#fde047"
+                  strokeWidth="3.5"
+                  className="animate-shockwave"
+                />
+                <circle
+                  cx={state.lastImpactPoint.x}
+                  cy={state.lastImpactPoint.y}
+                  r={6}
+                  fill="#ffffff"
+                  stroke="#ef4444"
+                  strokeWidth="3"
+                />
+                {lastDartPoints > 0 && (
+                  <g className="animate-score-float">
+                    <text
+                      x={state.lastImpactPoint.x}
+                      y={Math.max(46, state.lastImpactPoint.y - 24)}
+                      textAnchor="middle"
+                      fontSize={collapsedBricks.length > 0 ? '30' : '24'}
+                      fontWeight="900"
+                      fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                      fill={collapsedBricks.length > 0 ? '#fde047' : '#ffffff'}
+                      stroke="#0f172a"
+                      strokeWidth="5"
+                      paintOrder="stroke"
+                    >
+                      +{lastDartPoints}
+                    </text>
+                  </g>
+                )}
+              </g>
+            )}
           </g>
         </svg>
       </div>

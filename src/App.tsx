@@ -101,6 +101,7 @@ import {
 } from './utils/announcer'
 import {
   playAwardFanfare,
+  playBrickCollapseSound,
   playBrickSmashSound,
   playBustSound,
   playChangeSound,
@@ -628,6 +629,14 @@ export default function App() {
         }
         if (nextMatch.activeLeg.triggeredSmash && soundEnabledRef.current) {
           playBrickSmashSound()
+          if (
+            nextMatch.activeLeg.partyMode === 'brick_breaker' &&
+            nextMatch.activeLeg.lastCollapsedBrickIds.length > 0
+          ) {
+            playBrickCollapseSound(
+              nextMatch.activeLeg.lastCollapsedBrickIds.length,
+            )
+          }
         }
       }
 

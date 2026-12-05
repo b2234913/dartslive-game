@@ -864,6 +864,43 @@ export function playBrickSmashSound(): void {
 }
 
 /**
+ * Cascading stone/brick rumble + tumbling clatter SFX when unsupported bricks collapse!
+ */
+export function playBrickCollapseSound(collapsedCount = 3): void {
+  const clacks = Math.min(8, Math.max(2, collapsedCount))
+  // Low structural rumble underneath
+  playNoiseBurst({
+    duration: 0.45 + clacks * 0.05,
+    gain: 0.2,
+    delay: 0.08,
+    filterType: 'lowpass',
+    startFreq: 950,
+    endFreq: 220,
+    q: 1.1,
+    attackRatio: 0.12,
+  })
+  // Cascading descending brick clacks + rising bonus sparkles
+  for (let i = 0; i < clacks; i++) {
+    const t = 0.09 + i * 0.065
+    playNoiseBurst({
+      duration: 0.045,
+      gain: 0.14,
+      delay: t,
+      filterType: 'bandpass',
+      startFreq: 1800 - i * 110,
+      q: 2.2,
+    })
+    playOsc(420 - i * 24, 0.08, {
+      type: 'triangle',
+      gain: 0.12,
+      delay: t,
+      endFreq: 160,
+    })
+    playDingHit(987.77 + i * 130, t + 0.02, 0.14, 0.11)
+  }
+}
+
+/**
  * Classic realistic metallic coin flick & airborne spinning ring
  * (Bessel-mode inharmonic metallic partials + 14 Hz spin flutter, ~1.0s).
  */
