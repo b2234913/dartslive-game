@@ -13,6 +13,7 @@ import {
   RefreshCw,
   RotateCcw,
   Sliders,
+  Sun,
   Timer,
   Trash2,
   Trophy,
@@ -92,6 +93,10 @@ import {
   playRoundMoodStinger,
   playVictorySound,
 } from './utils/sound'
+import {
+  isWakeLockSupported,
+  ScreenWakeLockManager,
+} from './utils/wakeLock'
 
 interface LogEntry {
   id: number
@@ -104,6 +109,13 @@ type AppView = 'games' | 'records' | 'board'
 const TOTAL_SCORABLE_SEGMENTS = 82 // 20 * 4 + S-BULL + D-BULL
 const AUTO_ADVANCE_OPTIONS = [5, 8, 10, 3, 0] as const
 const AUTO_ADVANCE_STORAGE_KEY = 'dartslive_auto_advance_sec_v1'
+const WAKE_LOCK_STORAGE_KEY = 'dartslive_wake_lock_v1'
+
+function loadWakeLockPreference(): boolean {
+  if (typeof window === 'undefined') return true
+  const raw = window.localStorage.getItem(WAKE_LOCK_STORAGE_KEY)
+  return raw === null ? true : raw === 'true'
+}
 
 function loadAutoAdvanceSec(): number {
   if (typeof window === 'undefined') return 5
@@ -145,6 +157,10 @@ export default function App() {
   const [soundModalOpen, setSoundModalOpen] = useState(false)
   const [voiceEnabled, setVoiceEnabled] = useState(true)
   const [fatBull, setFatBull] = useState(true)
+  const [wakeLockEnabled, setWakeLockEnabled] = useState<boolean>(() =>
+    loadWakeLockPreference(),
+  )
+  const [wakeLockActive, setWakeLockActive] = useState(false)
   const [autoAdvanceSec, setAutoAdvanceSec] = useState<number>(() =>
     loadAutoAdvanceSec(),
   )
@@ -864,6 +880,30 @@ export default function App() {
     }
   }
 
+  // Keep phone/tablet screen awake while playing darts (Screen Wake Lock API)
+  const wakeLockManagerRef = useRef<ScreenWakeLockManager | null>(null)
+  useEffect(() => {
+    const manager = new ScreenWakeLockManager(setWakeLockActive)
+    wakeLockManagerRef.current = manager
+    if (wakeLockEnabled) {
+      void manager.enable()
+    }
+    return () => {
+      void manager.disable()
+      wakeLockManagerRef.current = null
+    }
+  }, [wakeLockEnabled])
+
+  const toggleWakeLock = () => {
+    const next = !wakeLockEnabled
+    setWakeLockEnabled(next)
+    try {
+      window.localStorage.setItem(WAKE_LOCK_STORAGE_KEY, String(next))
+    } catch {
+      // Ignore storage error
+    }
+  }
+
   // Auto-advance countdown when 3 darts are thrown (or BUST) in Game or Free Practice
   const isGameWaitingChange = Boolean(
     activeView === 'games' &&
@@ -1037,6 +1077,32 @@ export default function App() {
               <span className="h-2 w-2 rounded-full bg-current" />
               {statusBadge.text}
             </button>
+
+            {isWakeLockSupported() && (
+              <button
+                type="button"
+                onClick={toggleWakeLock}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                  !wakeLockEnabled
+                    ? 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800'
+                    : wakeLockActive
+                      ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                      : 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                }`}
+                title="防止手機與平板在投鏢期間自動休眠黑屏（Screen Wake Lock）"
+              >
+                <Sun
+                  className={`h-3.5 w-3.5 ${
+                    !wakeLockEnabled
+                      ? 'text-slate-500'
+                      : wakeLockActive
+                        ? 'text-emerald-300'
+                        : 'text-cyan-300'
+                  }`}
+                />
+                {wakeLockEnabled ? '螢幕常亮' : '常亮：關'}
+              </button>
+            )}
 
             <button
               type="button"
