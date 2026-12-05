@@ -1,0 +1,1572 @@
+import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  Bluetooth,
+  BluetoothOff,
+  CheckCircle2,
+  Copy,
+  Gamepad2,
+  Mic,
+  MicOff,
+  Radio,
+  RefreshCw,
+  RotateCcw,
+  Sliders,
+  Timer,
+  Trash2,
+  Trophy,
+  Volume2,
+  VolumeX,
+  Wifi,
+} from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  DARTSLIVE_NOTIFY_CHARACTERISTIC_UUID,
+  DARTSLIVE_SERVICE_UUIDS,
+  formatBytesHex,
+} from './board/dartsliveProtocol'
+import {
+  getHitScore,
+  getSegmentKey,
+  type BoardEvent,
+  type ConnectionInfo,
+  type ConnectionMode,
+  type DartHit,
+} from './board/types'
+import {
+  isSecureContextForBluetooth,
+  isWebBluetoothSupported,
+  WebBluetoothBoardClient,
+} from './board/webBluetoothAdapter'
+import {
+  getDefaultBridgeUrl,
+  WebSocketBridgeClient,
+} from './board/webSocketBridgeAdapter'
+import { AwardOverlay } from './components/AwardOverlay'
+import { DailyRecordsView } from './components/DailyRecordsView'
+import { GameLobby } from './components/GameLobby'
+import { GamePlayView } from './components/GamePlayView'
+import { InteractiveDartboard } from './components/InteractiveDartboard'
+import { MatchIntroSplash } from './components/MatchIntroSplash'
+import { SoundSettingsModal } from './components/SoundSettingsModal'
+import { evaluateRoundAward, type DartAward } from './game/awards'
+import {
+  advanceMatchTurn,
+  applyMatchDart,
+  createMatchState,
+  selectDeciderLegGame,
+  startNextLeg,
+} from './game/matchEngine'
+import { getPracticeModeTitle } from './game/practiceEngine'
+import type { GameConfig, LegGameType, MatchState } from './game/types'
+import {
+  addUserProfile,
+  appendCompletedLegRecords,
+  computeUserLiveRating,
+  deleteSessionRecord,
+  deleteUserProfile,
+  ensureUserInStore,
+  loadRecordsStore,
+  recordPracticeRound,
+  saveRecordsStore,
+  type UserLiveRatingStats,
+  type UserRecordsStore,
+} from './storage/userRecords'
+import {
+  announceBust,
+  announceGameShot,
+  announceRoundResult,
+  initSpeechVoices,
+  isSpeechSupported,
+  speakEnglish,
+} from './utils/announcer'
+import {
+  playAwardFanfare,
+  playBustSound,
+  playChangeSound,
+  playGameStartSound,
+  playHitSound,
+  playRoundMoodStinger,
+  playVictorySound,
+} from './utils/sound'
+
+interface LogEntry {
+  id: number
+  time: string
+  message: string
+}
+
+type AppView = 'games' | 'records' | 'board'
+
+const TOTAL_SCORABLE_SEGMENTS = 82 // 20 * 4 + S-BULL + D-BULL
+const AUTO_ADVANCE_OPTIONS = [5, 8, 10, 3, 0] as const
+const AUTO_ADVANCE_STORAGE_KEY = 'dartslive_auto_advance_sec_v1'
+
+function loadAutoAdvanceSec(): number {
+  if (typeof window === 'undefined') return 5
+  const raw = window.localStorage.getItem(AUTO_ADVANCE_STORAGE_KEY)
+  if (raw !== null) {
+    const parsed = Number(raw)
+    if ((AUTO_ADVANCE_OPTIONS as readonly number[]).includes(parsed)) {
+      return parsed
+    }
+  }
+  return 5
+}
+
+function formatTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString('zh-TW', {
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+}
+
+export default function App() {
+  const [activeView, setActiveView] = useState<AppView>('games')
+
+  const [selectedMode, setSelectedMode] = useState<ConnectionMode>(() =>
+    isWebBluetoothSupported() && isSecureContextForBluetooth()
+      ? 'bluetooth'
+      : 'bridge',
+  )
+  const [bridgeUrl, setBridgeUrl] = useState<string>(() => getDefaultBridgeUrl())
+  const [connection, setConnection] = useState<ConnectionInfo>({
+    mode: 'mock',
+    status: 'disconnected',
+    detail: '請選擇連線模式，或直接點擊靶盤模擬測試',
+  })
+
+  const [soundEnabled, setSoundEnabled] = useState(true)
+  const [soundModalOpen, setSoundModalOpen] = useState(false)
+  const [voiceEnabled, setVoiceEnabled] = useState(true)
+  const [fatBull, setFatBull] = useState(true)
+  const [autoAdvanceSec, setAutoAdvanceSec] = useState<number>(() =>
+    loadAutoAdvanceSec(),
+  )
+  const [countdownState, setCountdownState] = useState<{
+    token: string
+    remainingMs: number
+    paused: boolean
+  } | null>(null)
+
+  // User profiles & daily practice records
+  const [recordsStore, setRecordsStore] = useState<UserRecordsStore>(() =>
+    loadRecordsStore(),
+  )
+  const [selectedUser, setSelectedUser] = useState<string>(
+    () => loadRecordsStore().users[0]?.name ?? 'Player 1',
+  )
+
+  const updateRecordsStore = useCallback(
+    (updater: (prev: UserRecordsStore) => UserRecordsStore) => {
+      setRecordsStore((prev) => {
+        const next = updater(prev)
+        saveRecordsStore(next)
+        return next
+      })
+    },
+    [],
+  )
+
+  const selectedUserRef = useRef(selectedUser)
+  useEffect(() => {
+    selectedUserRef.current = selectedUser
+  }, [selectedUser])
+
+  // Active match & undo stack
+  const [match, setMatch] = useState<MatchState | null>(null)
+  const [undoStack, setUndoStack] = useState<MatchState[]>([])
+  const [introSplash, setIntroSplash] = useState<{
+    title: string
+    subtitle: string
+    players: UserLiveRatingStats[]
+  } | null>(null)
+  const introTimerRef = useRef<number | null>(null)
+
+  const recordsStoreRef = useRef(recordsStore)
+  useEffect(() => {
+    recordsStoreRef.current = recordsStore
+  }, [recordsStore])
+
+  const soundEnabledRef = useRef(soundEnabled)
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled
+  }, [soundEnabled])
+
+  const dismissIntroSplash = useCallback(() => {
+    if (introTimerRef.current !== null) {
+      window.clearTimeout(introTimerRef.current)
+      introTimerRef.current = null
+    }
+    setIntroSplash(null)
+  }, [])
+
+  const triggerMatchIntroSplash = useCallback((nextMatch: MatchState) => {
+    if (introTimerRef.current !== null) {
+      window.clearTimeout(introTimerRef.current)
+    }
+    const records = recordsStoreRef.current.records
+    const playerStats = nextMatch.config.players.map((name) =>
+      computeUserLiveRating(records, name),
+    )
+    const legTitle =
+      nextMatch.activeLeg?.kind === '01'
+        ? `${nextMatch.activeLeg.startScore} GAME`
+        : nextMatch.activeLeg?.kind === 'cricket'
+          ? 'CRICKET'
+          : nextMatch.activeLeg?.kind === 'practice'
+            ? getPracticeModeTitle(nextMatch.activeLeg.practiceMode)
+            : 'MATCH'
+    const subtitle =
+      nextMatch.legPlan.length > 1
+        ? `LEG ${nextMatch.currentLegIndex + 1} / ${nextMatch.legPlan.length} • LIVE PLAYER STATS`
+        : 'LIVE PLAYER STATS'
+
+    setIntroSplash({ title: legTitle, subtitle, players: playerStats })
+    if (soundEnabledRef.current) {
+      playGameStartSound()
+    }
+    introTimerRef.current = window.setTimeout(() => {
+      setIntroSplash(null)
+      introTimerRef.current = null
+    }, 3400)
+  }, [])
+
+  // Free-practice / BLE inspector states
+  const [lastEvent, setLastEvent] = useState<BoardEvent | null>(null)
+  const [hitPulseKey, setHitPulseKey] = useState(0)
+  const [roundDarts, setRoundDarts] = useState<DartHit[]>([])
+  const [roundNumber, setRoundNumber] = useState(1)
+  const [activeAward, setActiveAward] = useState<{
+    award: DartAward
+    score?: number
+    key: number
+  } | null>(null)
+  const [roundAward, setRoundAward] = useState<DartAward | null>(null)
+  const [eventHistory, setEventHistory] = useState<BoardEvent[]>([])
+  const [testedSegmentKeys, setTestedSegmentKeys] = useState<Set<string>>(
+    () => new Set(),
+  )
+  const [logs, setLogs] = useState<LogEntry[]>([])
+  const [copiedLogs, setCopiedLogs] = useState(false)
+
+  // Synced refs for stable BLE event callbacks
+  const voiceEnabledRef = useRef(voiceEnabled)
+  useEffect(() => {
+    voiceEnabledRef.current = voiceEnabled
+  }, [voiceEnabled])
+
+  const fatBullRef = useRef(fatBull)
+  useEffect(() => {
+    fatBullRef.current = fatBull
+  }, [fatBull])
+
+  const roundDartsRef = useRef(roundDarts)
+  useEffect(() => {
+    roundDartsRef.current = roundDarts
+  }, [roundDarts])
+
+  const matchRef = useRef(match)
+  useEffect(() => {
+    matchRef.current = match
+  }, [match])
+
+  const activeViewRef = useRef(activeView)
+  useEffect(() => {
+    activeViewRef.current = activeView
+  }, [activeView])
+
+  const awardTimerRef = useRef<number | null>(null)
+  const showAwardBanner = useCallback((award: DartAward, score?: number) => {
+    if (awardTimerRef.current !== null) {
+      window.clearTimeout(awardTimerRef.current)
+    }
+    setActiveAward({ award, score, key: Date.now() })
+    awardTimerRef.current = window.setTimeout(() => {
+      setActiveAward(null)
+      awardTimerRef.current = null
+    }, 2600)
+  }, [])
+
+  useEffect(() => {
+    initSpeechVoices()
+    return () => {
+      if (awardTimerRef.current !== null) {
+        window.clearTimeout(awardTimerRef.current)
+      }
+      if (introTimerRef.current !== null) {
+        window.clearTimeout(introTimerRef.current)
+      }
+    }
+  }, [])
+
+  const logIdRef = useRef(1)
+  const appendLog = useCallback((message: string) => {
+    setLogs((prev) => [
+      { id: logIdRef.current++, time: formatTime(Date.now()), message },
+      ...prev.slice(0, 59),
+    ])
+  }, [])
+
+  // --- Match Actions ---
+  const handleStartGame = useCallback(
+    (config: GameConfig) => {
+      initSpeechVoices()
+      setFatBull(config.fatBull)
+      updateRecordsStore((prev) =>
+        config.players.reduce((acc, name) => ensureUserInStore(acc, name), prev),
+      )
+      const nextMatch = createMatchState(config)
+      matchRef.current = nextMatch
+      setMatch(nextMatch)
+      setUndoStack([])
+      setActiveAward(null)
+      setLastEvent(null)
+      setActiveView('games')
+      triggerMatchIntroSplash(nextMatch)
+      appendLog(
+        `[GAME] 開始新局：${
+          config.mode === '01'
+            ? `${config.zeroOneStart}`
+            : config.mode === 'cricket'
+              ? `CRICKET (${config.cricketVariant})`
+              : config.mode === 'practice'
+                ? getPracticeModeTitle(config.practiceMode ?? 'count_up')
+                : `${config.matchLength} LEGS MATCH (${config.matchFormat})`
+        } — 玩家：${config.players.join(', ')}`,
+      )
+    },
+    [appendLog, triggerMatchIntroSplash, updateRecordsStore],
+  )
+
+  const applyDartToActiveMatch = useCallback(
+    (hit: DartHit, rawHex?: string, source: ConnectionMode = 'mock') => {
+      dismissIntroSplash()
+      const current = matchRef.current
+      if (!current || !current.activeLeg) return
+      if (current.legWinnerIndex !== null || current.matchWinnerIndex !== null) {
+        return
+      }
+      if (current.activeLeg.waitingForChange) {
+        appendLog(
+          `[GAME] 本輪已結束（等待按 CHANGE 換人），忽略誤觸 ${hit.label}`,
+        )
+        return
+      }
+
+      const { state: nextMatch, effect } = applyMatchDart(current, hit)
+      setUndoStack((prev) => [...prev.slice(-39), current])
+      matchRef.current = nextMatch
+      setMatch(nextMatch)
+
+      setLastEvent({
+        type: 'HIT',
+        hit,
+        rawHex,
+        source,
+        timestamp: Date.now(),
+      })
+      setHitPulseKey((k) => k + 1)
+
+      if (hit.ring !== 'MISS') {
+        const key = getSegmentKey(hit.number, hit.ring)
+        setTestedSegmentKeys((prev) => {
+          if (prev.has(key)) return prev
+          const next = new Set(prev)
+          next.add(key)
+          return next
+        })
+      }
+
+      if (soundEnabledRef.current) {
+        playHitSound(hit)
+      }
+
+      if (effect.busted) {
+        if (soundEnabledRef.current) {
+          playBustSound()
+        }
+        if (current.activeLeg.kind === 'practice') {
+          if (voiceEnabledRef.current) {
+            speakEnglish('Half it')
+          }
+          appendLog(`[GAME] HALF-IT! 本輪未中目標，分數減半`)
+        } else {
+          announceBust(voiceEnabledRef.current)
+          appendLog(`[GAME] BUST! 分數還原至本輪起始分數`)
+        }
+        return
+      }
+
+      if (effect.legWon) {
+        if (nextMatch.activeLeg) {
+          const completedLeg = nextMatch.activeLeg
+          updateRecordsStore((prev) =>
+            appendCompletedLegRecords(prev, completedLeg),
+          )
+        }
+        if (soundEnabledRef.current) {
+          playVictorySound()
+        }
+        announceGameShot(effect.matchWon, voiceEnabledRef.current)
+        const winnerName =
+          nextMatch.legWinnerIndex !== null
+            ? nextMatch.config.players[nextMatch.legWinnerIndex]
+            : ''
+        appendLog(
+          `[GAME] 🏆 ${winnerName} ${
+            effect.matchWon ? '贏得整場比賽！' : '拿下本局！'
+          }（已自動寫入每日紀錄）`,
+        )
+        return
+      }
+
+      if (effect.turnEnded) {
+        const shouldSpeakScore =
+          current.activeLeg.kind === '01' ||
+          (current.activeLeg.kind === 'practice' &&
+            current.activeLeg.practiceMode !== 'around_the_clock')
+
+        if (effect.roundAward) {
+          showAwardBanner(
+            effect.roundAward,
+            shouldSpeakScore ? effect.roundTotal : undefined,
+          )
+          if (soundEnabledRef.current) {
+            playAwardFanfare(effect.roundAward.tier)
+          }
+          announceRoundResult(
+            effect.roundTotal,
+            effect.roundAward,
+            voiceEnabledRef.current,
+          )
+          appendLog(`[AWARD] 🏆 ${effect.roundAward.title}!`)
+        } else if (shouldSpeakScore) {
+          if (soundEnabledRef.current) {
+            playRoundMoodStinger(effect.roundTotal)
+          }
+          announceRoundResult(effect.roundTotal, null, voiceEnabledRef.current)
+        }
+      }
+    },
+    [appendLog, dismissIntroSplash, showAwardBanner, updateRecordsStore],
+  )
+
+  const handleMatchNextPlayer = useCallback(() => {
+    const current = matchRef.current
+    if (!current) return
+
+    if (soundEnabledRef.current) {
+      playChangeSound()
+    }
+
+    // Pressing physical CHANGE after winning a leg advances straight to the next leg!
+    if (current.legWinnerIndex !== null && current.matchWinnerIndex === null) {
+      const next = startNextLeg(current)
+      matchRef.current = next
+      setMatch(next)
+      setUndoStack([])
+      setActiveAward(null)
+      setLastEvent(null)
+      if (next.activeLeg) {
+        triggerMatchIntroSplash(next)
+      }
+      return
+    }
+
+    if (!current.activeLeg || current.matchWinnerIndex !== null) return
+
+    const next = advanceMatchTurn(current)
+    // If max rounds ended the leg on this turn change, persist daily records too
+    if (
+      next.legWinnerIndex !== null &&
+      current.legWinnerIndex === null &&
+      next.activeLeg
+    ) {
+      const completedLeg = next.activeLeg
+      updateRecordsStore((prev) =>
+        appendCompletedLegRecords(prev, completedLeg),
+      )
+      if (soundEnabledRef.current) {
+        playVictorySound()
+      }
+      announceGameShot(next.matchWinnerIndex !== null, voiceEnabledRef.current)
+    }
+    setUndoStack((prev) => [...prev.slice(-39), current])
+    matchRef.current = next
+    setMatch(next)
+    setActiveAward(null)
+    setLastEvent(null)
+  }, [triggerMatchIntroSplash, updateRecordsStore])
+
+  const handleMatchUndo = useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev
+      const previousState = prev[prev.length - 1]
+      matchRef.current = previousState
+      setMatch(previousState)
+      setActiveAward(null)
+      return prev.slice(0, -1)
+    })
+  }, [])
+
+  const handleStartNextLeg = useCallback(
+    (chosenType?: LegGameType) => {
+      const current = matchRef.current
+      if (!current) return
+      const next = startNextLeg(current, chosenType)
+      matchRef.current = next
+      setMatch(next)
+      setUndoStack([])
+      setActiveAward(null)
+      setLastEvent(null)
+      if (next.activeLeg) {
+        triggerMatchIntroSplash(next)
+      }
+    },
+    [triggerMatchIntroSplash],
+  )
+
+  const handleSelectDeciderGame = useCallback(
+    (gameType: LegGameType) => {
+      const current = matchRef.current
+      if (!current) return
+      const next = selectDeciderLegGame(current, gameType)
+      matchRef.current = next
+      setMatch(next)
+      setUndoStack([])
+      setActiveAward(null)
+      setLastEvent(null)
+      triggerMatchIntroSplash(next)
+    },
+    [triggerMatchIntroSplash],
+  )
+
+  const handleRematch = useCallback(() => {
+    const current = matchRef.current
+    if (!current) return
+    handleStartGame(current.config)
+  }, [handleStartGame])
+
+  const handleExitToLobby = useCallback(() => {
+    matchRef.current = null
+    setMatch(null)
+    setUndoStack([])
+    setActiveAward(null)
+    setLastEvent(null)
+  }, [])
+
+  // --- Unified Board Event Router (BLE / Bridge / Mock) ---
+  const handleBoardEvent = useCallback(
+    (event: BoardEvent) => {
+      setEventHistory((prev) => [event, ...prev.slice(0, 39)])
+
+      // Route into active game when on Games tab with a running match
+      if (activeViewRef.current === 'games' && matchRef.current) {
+        if (event.type === 'HIT') {
+          applyDartToActiveMatch(event.hit, event.rawHex, event.source)
+        } else if (event.type === 'CHANGE_BUTTON') {
+          handleMatchNextPlayer()
+        } else {
+          appendLog(`[${event.source.toUpperCase()}] ⚠️ 未知封包: ${event.rawHex}`)
+        }
+        return
+      }
+
+      // Free-throw practice & BLE Inspector mode
+      setLastEvent(event)
+      setHitPulseKey((k) => k + 1)
+
+      if (event.type === 'HIT') {
+        if (soundEnabledRef.current) {
+          playHitSound(event.hit)
+        }
+        if (event.hit.ring !== 'MISS') {
+          const key = getSegmentKey(event.hit.number, event.hit.ring)
+          setTestedSegmentKeys((prev) => {
+            if (prev.has(key)) return prev
+            const next = new Set(prev)
+            next.add(key)
+            return next
+          })
+        }
+        const prevDarts = roundDartsRef.current
+        const nextDarts =
+          prevDarts.length >= 3 ? [event.hit] : [...prevDarts, event.hit]
+        roundDartsRef.current = nextDarts
+        setRoundDarts(nextDarts)
+
+        if (nextDarts.length === 3) {
+          const currentFatBull = fatBullRef.current
+          const nextRoundTotal = nextDarts.reduce(
+            (sum, d) => sum + getHitScore(d, currentFatBull),
+            0,
+          )
+          const award = evaluateRoundAward(nextDarts, currentFatBull)
+          setRoundAward(award)
+          const practiceUser =
+            selectedUserRef.current === '__ALL__'
+              ? recordsStore.users[0]?.name ?? 'Player 1'
+              : selectedUserRef.current
+          updateRecordsStore((prev) =>
+            recordPracticeRound(prev, {
+              userName: practiceUser,
+              darts: nextDarts,
+              fatBull: currentFatBull,
+              awardId: award?.id ?? null,
+            }),
+          )
+          if (award) {
+            showAwardBanner(award, nextRoundTotal)
+            if (soundEnabledRef.current) {
+              playAwardFanfare(award.tier)
+            }
+            appendLog(
+              `[AWARD] 🏆 ${award.title}! (${award.subtitle}) — Round ${nextRoundTotal}`,
+            )
+          } else if (soundEnabledRef.current) {
+            playRoundMoodStinger(nextRoundTotal)
+          }
+          announceRoundResult(nextRoundTotal, award, voiceEnabledRef.current)
+        } else {
+          setRoundAward(null)
+        }
+
+        appendLog(
+          `[${event.source.toUpperCase()}] 命中 ${event.hit.label} (${event.rawHex ?? 'mock'})`,
+        )
+      } else if (event.type === 'CHANGE_BUTTON') {
+        if (soundEnabledRef.current) {
+          playChangeSound()
+        }
+        roundDartsRef.current = []
+        setRoundDarts([])
+        setRoundAward(null)
+        setActiveAward(null)
+        setRoundNumber((n) => n + 1)
+        appendLog(
+          `[${event.source.toUpperCase()}] 按下 CHANGE 換人鍵 (${event.rawHex ?? 'mock'}) → 進入第 ${roundNumber + 1} 輪`,
+        )
+      } else {
+        appendLog(
+          `[${event.source.toUpperCase()}] ⚠️ 未知封包: ${event.rawHex}${
+            event.code !== undefined
+              ? ` (code=0x${event.code.toString(16).padStart(2, '0')})`
+              : ''
+          }`,
+        )
+      }
+    },
+    [
+      appendLog,
+      applyDartToActiveMatch,
+      handleMatchNextPlayer,
+      recordsStore.users,
+      roundNumber,
+      showAwardBanner,
+      updateRecordsStore,
+    ],
+  )
+
+  const bleClientRef = useRef<WebBluetoothBoardClient | null>(null)
+  const bridgeClientRef = useRef<WebSocketBridgeClient | null>(null)
+  const handleEventRef = useRef(handleBoardEvent)
+  useEffect(() => {
+    handleEventRef.current = handleBoardEvent
+  }, [handleBoardEvent])
+
+  useEffect(() => {
+    const ble = new WebBluetoothBoardClient({
+      onEvent: (e) => handleEventRef.current(e),
+      onConnectionChange: setConnection,
+      onLog: appendLog,
+    })
+    const bridge = new WebSocketBridgeClient({
+      onEvent: (e) => handleEventRef.current(e),
+      onConnectionChange: setConnection,
+      onLog: appendLog,
+    })
+    bleClientRef.current = ble
+    bridgeClientRef.current = bridge
+
+    if (isWebBluetoothSupported() && isSecureContextForBluetooth()) {
+      void ble.tryAutoReconnect()
+    }
+
+    return () => {
+      ble.disconnect()
+      bridge.disconnect()
+    }
+  }, [appendLog])
+
+  const handleSimulateHit = (hit: DartHit) => {
+    const rawHex =
+      hit.code !== undefined
+        ? formatBytesHex([0xa1, 0x03, hit.code, 0x00, 0x00])
+        : undefined
+    handleBoardEvent({
+      type: 'HIT',
+      hit,
+      rawHex,
+      source: 'mock',
+      timestamp: Date.now(),
+    })
+  }
+
+  const handleSimulateChange = () => {
+    handleBoardEvent({
+      type: 'CHANGE_BUTTON',
+      rawHex: 'a1 03 54 00 00',
+      source: 'mock',
+      timestamp: Date.now(),
+    })
+  }
+
+  const switchMode = (mode: ConnectionMode) => {
+    if (mode !== selectedMode) {
+      bleClientRef.current?.disconnect()
+      bridgeClientRef.current?.disconnect()
+      setSelectedMode(mode)
+      if (mode === 'mock') {
+        setConnection({
+          mode: 'mock',
+          status: 'connected',
+          deviceName: '虛擬靶盤模擬器',
+          detail: '點擊靶盤任一分區即可模擬命中',
+        })
+      } else {
+        setConnection({
+          mode,
+          status: 'disconnected',
+          detail:
+            mode === 'bluetooth'
+              ? '點擊按鈕掃描 DARTSLIVE Home'
+              : '輸入桌機橋接 WebSocket 位址後點擊連線',
+        })
+      }
+    }
+  }
+
+  const activeHit = lastEvent?.type === 'HIT' ? lastEvent.hit : null
+  const roundTotal = useMemo(
+    () => roundDarts.reduce((sum, hit) => sum + getHitScore(hit, fatBull), 0),
+    [roundDarts, fatBull],
+  )
+
+  const webBleSupported = isWebBluetoothSupported()
+  const secureContext = isSecureContextForBluetooth()
+
+  const statusBadge = useMemo(() => {
+    if (connection.mode === 'bridge' && connection.status === 'connected') {
+      return connection.bridgeBoardConnected
+        ? {
+            text: `橋接已連靶 (${connection.deviceName ?? 'DARTSLIVE'})`,
+            cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+          }
+        : {
+            text: '橋接已連線 (等待實靶)',
+            cls: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+          }
+    }
+    switch (connection.status) {
+      case 'connected':
+        return {
+          text:
+            connection.mode === 'mock'
+              ? '虛擬模擬模式'
+              : `已連線 ${connection.deviceName ?? 'DARTSLIVE'}`,
+          cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+        }
+      case 'connecting':
+        return {
+          text: '連線中…',
+          cls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40',
+        }
+      case 'error':
+        return {
+          text: '連線異常',
+          cls: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
+        }
+      default:
+        return {
+          text: '未連線實靶',
+          cls: 'bg-slate-800 text-slate-400 border-slate-700',
+        }
+    }
+  }, [connection])
+
+  const copyLogs = async () => {
+    const text = logs.map((l) => `[${l.time}] ${l.message}`).join('\n')
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedLogs(true)
+      setTimeout(() => setCopiedLogs(false), 1800)
+    } catch {
+      // Ignore clipboard failure
+    }
+  }
+
+  const triggerBluetoothScan = (scanAll = false) => {
+    initSpeechVoices()
+    void bleClientRef.current?.connect({ scanAll })
+  }
+
+  const toggleVoice = () => {
+    const next = !voiceEnabled
+    setVoiceEnabled(next)
+    if (next) {
+      speakEnglish('ready')
+    } else if (isSpeechSupported()) {
+      window.speechSynthesis.cancel()
+    }
+  }
+
+  const cycleAutoAdvance = () => {
+    const idx = AUTO_ADVANCE_OPTIONS.indexOf(
+      autoAdvanceSec as (typeof AUTO_ADVANCE_OPTIONS)[number],
+    )
+    const next = AUTO_ADVANCE_OPTIONS[(idx + 1) % AUTO_ADVANCE_OPTIONS.length]
+    setAutoAdvanceSec(next)
+    setCountdownState(null)
+    try {
+      window.localStorage.setItem(AUTO_ADVANCE_STORAGE_KEY, String(next))
+    } catch {
+      // Ignore storage error
+    }
+  }
+
+  // Auto-advance countdown when 3 darts are thrown (or BUST) in Game or Free Practice
+  const isGameWaitingChange = Boolean(
+    activeView === 'games' &&
+      match &&
+      match.legWinnerIndex === null &&
+      match.matchWinnerIndex === null &&
+      match.activeLeg?.waitingForChange,
+  )
+  const isPracticeWaitingChange = Boolean(
+    activeView === 'board' && roundDarts.length >= 3,
+  )
+  const waitToken = isGameWaitingChange && match?.activeLeg
+    ? `g:${match.currentLegIndex}:${match.activeLeg.round}:${match.activeLeg.currentPlayerIndex}:${autoAdvanceSec}`
+    : isPracticeWaitingChange
+      ? `p:${roundNumber}:${autoAdvanceSec}`
+      : ''
+
+  const shouldAutoAdvance = autoAdvanceSec > 0 && waitToken !== ''
+  const activeCountdown =
+    shouldAutoAdvance && countdownState?.token === waitToken
+      ? countdownState
+      : null
+  const autoAdvanceRemainingMs = shouldAutoAdvance
+    ? (activeCountdown?.remainingMs ?? autoAdvanceSec * 1000)
+    : null
+  const autoAdvancePaused = activeCountdown?.paused ?? false
+
+  const togglePauseAutoAdvance = () => {
+    if (!shouldAutoAdvance) return
+    setCountdownState({
+      token: waitToken,
+      remainingMs: autoAdvanceRemainingMs ?? autoAdvanceSec * 1000,
+      paused: !autoAdvancePaused,
+    })
+  }
+
+  useEffect(() => {
+    if (!shouldAutoAdvance || autoAdvancePaused) return
+
+    const startRemaining =
+      activeCountdown && activeCountdown.remainingMs > 0
+        ? activeCountdown.remainingMs
+        : autoAdvanceSec * 1000
+    const deadline = Date.now() + startRemaining
+
+    const interval = window.setInterval(() => {
+      const left = Math.max(0, deadline - Date.now())
+      if (left <= 0) {
+        window.clearInterval(interval)
+        setCountdownState(null)
+        if (isGameWaitingChange) {
+          handleMatchNextPlayer()
+        } else if (isPracticeWaitingChange) {
+          if (soundEnabledRef.current) {
+            playChangeSound()
+          }
+          roundDartsRef.current = []
+          setRoundDarts([])
+          setRoundAward(null)
+          setActiveAward(null)
+          setRoundNumber((n) => n + 1)
+        }
+      } else {
+        setCountdownState({ token: waitToken, remainingMs: left, paused: false })
+      }
+    }, 100)
+
+    return () => window.clearInterval(interval)
+    // Re-arm timer only when waitToken, pause state, or configured seconds change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    shouldAutoAdvance,
+    waitToken,
+    autoAdvancePaused,
+    autoAdvanceSec,
+    isGameWaitingChange,
+    isPracticeWaitingChange,
+    handleMatchNextPlayer,
+  ])
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+      {/* Floating Arcade Award Banner */}
+      <AwardOverlay
+        award={activeAward?.award ?? null}
+        score={activeAward?.score}
+        pulseKey={activeAward?.key ?? 0}
+      />
+
+      {/* Match Start Live Rating Splash (shows briefly for ~3.4s) */}
+      <MatchIntroSplash
+        visible={introSplash !== null}
+        title={introSplash?.title ?? ''}
+        subtitle={introSplash?.subtitle ?? ''}
+        players={introSplash?.players ?? []}
+        onDismiss={dismissIntroSplash}
+      />
+
+      <SoundSettingsModal
+        open={soundModalOpen}
+        onClose={() => setSoundModalOpen(false)}
+      />
+
+      {/* Top Navbar */}
+      <header className="sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
+        <div className="mx-auto max-w-7xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+              <Radio className="h-5 w-5 text-white" />
+            </div>
+
+            {/* Primary View Switcher */}
+            <nav className="inline-flex rounded-xl bg-slate-900 p-1 border border-slate-800">
+              <button
+                type="button"
+                onClick={() => setActiveView('games')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold transition ${
+                  activeView === 'games'
+                    ? 'bg-cyan-500 text-slate-950 shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Trophy className="h-3.5 w-3.5" />
+                {match ? '對戰中' : '遊戲大廳'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('records')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold transition ${
+                  activeView === 'records'
+                    ? 'bg-cyan-500 text-slate-950 shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                練鏢紀錄
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('board')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold transition ${
+                  activeView === 'board'
+                    ? 'bg-cyan-500 text-slate-950 shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Bluetooth className="h-3.5 w-3.5" />
+                連線 / 練靶
+              </button>
+            </nav>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (
+                  connection.status !== 'connected' &&
+                  selectedMode === 'bluetooth' &&
+                  webBleSupported &&
+                  secureContext
+                ) {
+                  triggerBluetoothScan(false)
+                } else {
+                  setActiveView('board')
+                }
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition hover:brightness-110 ${statusBadge.cls}`}
+              title="點擊連線實靶或查看藍牙設定"
+            >
+              <span className="h-2 w-2 rounded-full bg-current" />
+              {statusBadge.text}
+            </button>
+
+            <button
+              type="button"
+              onClick={cycleAutoAdvance}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                autoAdvanceSec === 0
+                  ? 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800'
+                  : 'border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+              }`}
+              title="設定 3 鏢投完後自動進入下一輪的秒數（5s / 8s / 10s / 3s / 關閉）"
+            >
+              <Timer className="h-3.5 w-3.5 text-amber-300" />
+              {autoAdvanceSec === 0 ? '自動換輪：關' : `自動：${autoAdvanceSec}s`}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleVoice}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                !voiceEnabled
+                  ? 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800'
+                  : 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+              }`}
+              title="開關英文語音報分"
+            >
+              {!voiceEnabled ? (
+                <MicOff className="h-3.5 w-3.5 text-slate-500" />
+              ) : (
+                <Mic className="h-3.5 w-3.5 text-cyan-400" />
+              )}
+              {voiceEnabled ? '報分：開' : '報分：關'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSoundModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 hover:text-white transition"
+              title="切換叮叮叮 / 啾啾啾音效或上傳自訂音檔"
+            >
+              <Sliders className="h-3.5 w-3.5 text-cyan-400" />
+              音效
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSoundEnabled((v) => !v)}
+              className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white transition"
+              title={soundEnabled ? '關閉音效' : '開啟音效'}
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-4 w-4 text-cyan-400" />
+              ) : (
+                <VolumeX className="h-4 w-4 text-slate-500" />
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 space-y-5">
+        {/* Compact one-tap BLE connect banner if disconnected */}
+        {selectedMode === 'bluetooth' &&
+          webBleSupported &&
+          secureContext &&
+          connection.status !== 'connected' && (
+            <button
+              type="button"
+              onClick={() => triggerBluetoothScan(false)}
+              disabled={connection.status === 'connecting'}
+              className="w-full rounded-2xl border border-cyan-400/50 bg-gradient-to-r from-cyan-500/20 via-blue-500/20 to-cyan-500/20 px-4 py-3 text-left shadow-lg shadow-cyan-500/10 hover:from-cyan-500/30 hover:to-blue-500/30 active:scale-[0.99] disabled:opacity-60 transition flex items-center justify-between gap-4"
+            >
+              <div className="flex items-center gap-3">
+                <div className="h-9 w-9 shrink-0 rounded-xl bg-cyan-500 text-slate-950 flex items-center justify-center shadow">
+                  <Bluetooth className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-sm sm:text-base font-bold text-white">
+                    {connection.status === 'connecting'
+                      ? '正在自動連線 DARTSLIVE Home…'
+                      : '點一下掃描連線 DARTSLIVE Home（也可直接點靶盤試玩）'}
+                  </div>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-xl bg-cyan-400 px-3 py-1.5 text-xs font-bold text-slate-950">
+                {connection.status === 'connecting' ? '連線中…' : '立即連線'}
+              </span>
+            </button>
+          )}
+
+        {/* === TAB 1: GAMES (Lobby or Active 01 / Cricket / Match) === */}
+        {activeView === 'games' &&
+          (match ? (
+            <GamePlayView
+              match={match}
+              canUndo={undoStack.length > 0}
+              activeHit={activeHit}
+              hitPulseKey={hitPulseKey}
+              testedSegmentKeys={testedSegmentKeys}
+              autoAdvanceSec={autoAdvanceSec}
+              autoAdvanceRemainingMs={autoAdvanceRemainingMs}
+              autoAdvancePaused={autoAdvancePaused}
+              onTogglePauseAutoAdvance={togglePauseAutoAdvance}
+              onThrowDart={(hit) => applyDartToActiveMatch(hit, undefined, 'mock')}
+              onNextPlayer={handleMatchNextPlayer}
+              onUndo={handleMatchUndo}
+              onStartNextLeg={handleStartNextLeg}
+              onSelectDeciderGame={handleSelectDeciderGame}
+              onRematch={handleRematch}
+              onExitToLobby={handleExitToLobby}
+            />
+          ) : (
+            <GameLobby
+              defaultFatBull={fatBull}
+              savedUsers={recordsStore.users}
+              onStartGame={handleStartGame}
+            />
+          ))}
+
+        {/* === TAB 2: USER PROFILES & DAILY PRACTICE RECORDS === */}
+        {activeView === 'records' && (
+          <DailyRecordsView
+            store={recordsStore}
+            selectedUser={selectedUser}
+            onSelectUser={setSelectedUser}
+            onAddUser={(name) =>
+              updateRecordsStore((prev) => addUserProfile(prev, name))
+            }
+            onDeleteUser={(userId) =>
+              updateRecordsStore((prev) => deleteUserProfile(prev, userId))
+            }
+            onDeleteRecord={(recordId) =>
+              updateRecordsStore((prev) => deleteSessionRecord(prev, recordId))
+            }
+            onImportStore={(imported) => {
+              saveRecordsStore(imported)
+              setRecordsStore(imported)
+              if (imported.users[0]) {
+                setSelectedUser(imported.users[0].name)
+              }
+            }}
+          />
+        )}
+
+        {/* === TAB 3: CONNECTION & BLE INSPECTOR === */}
+        {activeView === 'board' && (
+          <>
+            {/* Connection Mode Card */}
+            <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5">
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div className="inline-flex rounded-xl bg-slate-950 p-1 border border-slate-800 self-start">
+                  <button
+                    type="button"
+                    onClick={() => switchMode('bluetooth')}
+                    className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
+                      selectedMode === 'bluetooth'
+                        ? 'bg-cyan-500 text-slate-950 shadow'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Bluetooth className="h-4 w-4" />
+                    藍牙直連 (Web BLE)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchMode('bridge')}
+                    className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
+                      selectedMode === 'bridge'
+                        ? 'bg-cyan-500 text-slate-950 shadow'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Wifi className="h-4 w-4" />
+                    桌機橋接 (iOS / Tailscale)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchMode('mock')}
+                    className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
+                      selectedMode === 'mock'
+                        ? 'bg-cyan-500 text-slate-950 shadow'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Gamepad2 className="h-4 w-4" />
+                    虛擬靶盤
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {selectedMode === 'bluetooth' && (
+                    <>
+                      {connection.status === 'connected' ? (
+                        <button
+                          type="button"
+                          onClick={() => bleClientRef.current?.disconnect()}
+                          className="inline-flex items-center gap-2 rounded-xl bg-rose-500/20 border border-rose-500/40 px-4 py-2 text-sm font-semibold text-rose-300 hover:bg-rose-500/30 transition"
+                        >
+                          <BluetoothOff className="h-4 w-4" />
+                          中斷藍牙連線
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => triggerBluetoothScan(false)}
+                            disabled={connection.status === 'connecting'}
+                            className="inline-flex items-center gap-2 rounded-xl bg-cyan-500 px-4 py-2 text-sm font-bold text-slate-950 hover:bg-cyan-400 disabled:opacity-50 transition"
+                          >
+                            <Bluetooth className="h-4 w-4" />
+                            掃描 DARTSLIVE Home
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => triggerBluetoothScan(true)}
+                            disabled={connection.status === 'connecting'}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50 transition"
+                          >
+                            顯示全部藍牙裝置
+                          </button>
+                        </>
+                      )}
+                    </>
+                  )}
+
+                  {selectedMode === 'bridge' && (
+                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                      <input
+                        type="text"
+                        value={bridgeUrl}
+                        onChange={(e) => setBridgeUrl(e.target.value)}
+                        placeholder="wss://.../bridge-ws"
+                        className="w-full sm:w-64 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs sm:text-sm font-mono text-cyan-200 focus:border-cyan-500 focus:outline-none"
+                      />
+                      {connection.status === 'connected' ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              bridgeClientRef.current?.sendCommand('reconnect')
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/25 transition"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            重掃實靶
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => bridgeClientRef.current?.disconnect()}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/20 border border-rose-500/40 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/30 transition"
+                          >
+                            中斷
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            bridgeClientRef.current?.connect(bridgeUrl)
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 px-4 py-2 text-sm font-bold text-slate-950 hover:bg-cyan-400 transition"
+                        >
+                          <Wifi className="h-4 w-4" />
+                          連線橋接服務
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {selectedMode === 'mock' && (
+                    <span className="text-xs text-slate-400">
+                      點選下方靶盤任何分區即可即時模擬 DARTSLIVE Home 封包與音效
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {selectedMode === 'bluetooth' &&
+                (!webBleSupported || !secureContext) && (
+                  <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" />
+                    <div>
+                      {!webBleSupported
+                        ? '目前瀏覽器不支援 Web Bluetooth（例如 iPhone / iPad Safari）。請切換至「桌機橋接模式」或在 iOS 使用 Bluefy 瀏覽器。'
+                        : '目前頁面為非加密 HTTP，Web Bluetooth 僅支援 HTTPS 或 localhost。請改開 Tailscale HTTPS 網址或使用「桌機橋接模式」。'}
+                    </div>
+                  </div>
+                )}
+
+              {connection.error && (
+                <div className="mt-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+                  {connection.error}
+                </div>
+              )}
+
+              {connection.detail && !connection.error && (
+                <p className="mt-2.5 text-xs text-slate-400">
+                  {connection.detail}
+                </p>
+              )}
+            </section>
+
+            {/* Free Practice Dartboard + Packet Inspector */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <section className="lg:col-span-6 rounded-2xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-semibold text-slate-200">
+                      自由練靶與靶位驗證
+                    </h2>
+                    <select
+                      value={
+                        selectedUser === '__ALL__'
+                          ? recordsStore.users[0]?.name ?? 'Player 1'
+                          : selectedUser
+                      }
+                      onChange={(e) => setSelectedUser(e.target.value)}
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-0.5 text-xs font-semibold text-cyan-300 focus:border-cyan-400 focus:outline-none"
+                      title="選擇自由練靶要記錄在哪位玩家名下"
+                    >
+                      {recordsStore.users.map((u) => (
+                        <option key={u.id} value={u.name}>
+                          記錄給：{u.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFatBull((v) => !v)}
+                      className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-0.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                    >
+                      Bull: {fatBull ? '50/50' : '25/50'}
+                    </button>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-xs font-mono text-emerald-300">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {testedSegmentKeys.size}/{TOTAL_SCORABLE_SEGMENTS}
+                    </span>
+                    {testedSegmentKeys.size > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setTestedSegmentKeys(new Set())}
+                        className="rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-white transition"
+                        title="重置已測試標記"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <InteractiveDartboard
+                  activeHit={activeHit}
+                  roundDarts={roundDarts}
+                  hitPulseKey={hitPulseKey}
+                  fatBull={fatBull}
+                  testedSegmentKeys={testedSegmentKeys}
+                  onSimulateHit={handleSimulateHit}
+                  onSimulateChange={handleSimulateChange}
+                />
+              </section>
+
+              <section className="lg:col-span-6 space-y-5">
+                <div className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 p-5">
+                  <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+                    <span>最新感應事件</span>
+                    <span className="font-mono">
+                      {lastEvent ? formatTime(lastEvent.timestamp) : '--:--:--'}
+                    </span>
+                  </div>
+
+                  <div
+                    key={hitPulseKey}
+                    className="animate-hit-pulse flex items-baseline justify-between gap-4 py-2"
+                  >
+                    <div>
+                      <div className="text-4xl sm:text-5xl font-black tracking-tight text-cyan-400">
+                        {lastEvent?.type === 'HIT'
+                          ? lastEvent.hit.label
+                          : lastEvent?.type === 'CHANGE_BUTTON'
+                            ? 'CHANGE'
+                            : lastEvent?.type === 'UNKNOWN_PACKET'
+                              ? 'UNKNOWN'
+                              : 'READY'}
+                      </div>
+                      <div className="mt-1 text-xs font-mono text-slate-400">
+                        RAW HEX:{' '}
+                        <span className="text-slate-200">
+                          {lastEvent?.rawHex ?? '等待實靶封包或點擊靶盤…'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="text-right">
+                      <div className="text-xs uppercase tracking-wider text-slate-400">
+                        Score
+                      </div>
+                      <div className="text-4xl sm:text-5xl font-black tabular-nums text-white">
+                        {lastEvent?.type === 'HIT'
+                          ? getHitScore(lastEvent.hit, fatBull)
+                          : '--'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 pt-4 border-t border-slate-800">
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-slate-300">
+                          試投計分條 — Round {roundNumber}
+                        </span>
+                        {roundAward && (
+                          <span className="rounded-full border border-amber-400/50 bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-200">
+                            🏆 {roundAward.title}
+                          </span>
+                        )}
+                        {isPracticeWaitingChange &&
+                          autoAdvanceSec > 0 &&
+                          autoAdvanceRemainingMs !== null && (
+                            <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-mono text-amber-200">
+                              {Math.ceil(autoAdvanceRemainingMs / 1000)}s 後下一輪
+                            </span>
+                          )}
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="text-xs text-slate-400">
+                          合計：
+                          <strong className="ml-1 text-base font-bold text-emerald-400 tabular-nums">
+                            {roundTotal}
+                          </strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = roundDartsRef.current.slice(0, -1)
+                            roundDartsRef.current = next
+                            setRoundDarts(next)
+                          }}
+                          disabled={roundDarts.length === 0}
+                          className="rounded-md border border-slate-700 px-2 py-0.5 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-40 transition"
+                        >
+                          Undo
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2.5">
+                      {[0, 1, 2].map((slot) => {
+                        const dart = roundDarts[slot]
+                        return (
+                          <div
+                            key={slot}
+                            className={`rounded-xl border px-3 py-2.5 text-center transition ${
+                              dart
+                                ? 'border-cyan-500/40 bg-cyan-500/10'
+                                : 'border-slate-800 bg-slate-950/60'
+                            }`}
+                          >
+                            <div className="text-[11px] text-slate-500">
+                              Dart {slot + 1}
+                            </div>
+                            <div className="mt-0.5 text-lg font-bold text-white">
+                              {dart ? dart.shortLabel : '—'}
+                            </div>
+                            <div className="text-xs font-mono text-cyan-300">
+                              {dart ? `+${getHitScore(dart, fatBull)}` : ''}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Diagnostic Log */}
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Activity className="h-4 w-4 text-cyan-400" />
+                      <h2 className="text-sm font-semibold text-slate-200">
+                        BLE 封包與診斷紀錄
+                      </h2>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void copyLogs()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-300 hover:text-white transition"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                        {copiedLogs ? '已複製' : '複製 Log'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLogs([])
+                          setEventHistory([])
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-300 hover:text-rose-300 transition"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        清空
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 h-48 overflow-y-auto font-mono text-xs space-y-1">
+                    {logs.length === 0 ? (
+                      <div className="text-slate-500 space-y-1">
+                        <p>尚無紀錄。</p>
+                        <p>Service UUID: {DARTSLIVE_SERVICE_UUIDS[0]}</p>
+                        <p>Notify UUID: {DARTSLIVE_NOTIFY_CHARACTERISTIC_UUID}</p>
+                      </div>
+                    ) : (
+                      logs.map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="text-slate-300 leading-relaxed break-all"
+                        >
+                          <span className="text-slate-500 mr-2">
+                            [{entry.time}]
+                          </span>
+                          <span>{entry.message}</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  {eventHistory.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {eventHistory.slice(0, 12).map((ev, idx) => (
+                        <span
+                          key={`${ev.timestamp}-${idx}`}
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-mono border ${
+                            ev.type === 'HIT'
+                              ? 'bg-slate-800 border-slate-700 text-cyan-300'
+                              : ev.type === 'CHANGE_BUTTON'
+                                ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                                : 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                          }`}
+                        >
+                          {ev.type === 'HIT'
+                            ? ev.hit.shortLabel
+                            : ev.type === 'CHANGE_BUTTON'
+                              ? 'CHG'
+                              : `UNK:${ev.rawHex}`}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          </>
+        )}
+      </main>
+    </div>
+  )
+}

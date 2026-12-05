@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest'
+import { createDartHit } from '../board/dartsliveProtocol'
+import { evaluateRoundAward } from '../game/awards'
+import {
+  buildRoundSpeechSegments,
+  getEmotionTone,
+  numberToEnglishWords,
+  UNIFIED_VOICE_PITCH,
+} from './announcer'
+
+describe('English 3-dart result announcer', () => {
+  it('converts dart round totals into natural English words', () => {
+    expect(numberToEnglishWords(0)).toBe('zero')
+    expect(numberToEnglishWords(19)).toBe('nineteen')
+    expect(numberToEnglishWords(20)).toBe('twenty')
+    expect(numberToEnglishWords(26)).toBe('twenty six')
+    expect(numberToEnglishWords(60)).toBe('sixty')
+    expect(numberToEnglishWords(100)).toBe('one hundred')
+    expect(numberToEnglishWords(140)).toBe('one hundred forty')
+    expect(numberToEnglishWords(180)).toBe('one hundred eighty')
+  })
+
+  it('keeps the exact same natural voice pitch across all score tiers and awards', () => {
+    const lowTone = getEmotionTone(9, null)
+    const midTone = getEmotionTone(45, null)
+    const goodTone = getEmotionTone(75, null)
+    const ton80Award = evaluateRoundAward([
+      createDartHit(20, 'TRIPLE'),
+      createDartHit(20, 'TRIPLE'),
+      createDartHit(20, 'TRIPLE'),
+    ])
+    const legendaryTone = getEmotionTone(180, ton80Award)
+
+    expect(lowTone.pitch).toBe(UNIFIED_VOICE_PITCH)
+    expect(midTone.pitch).toBe(UNIFIED_VOICE_PITCH)
+    expect(goodTone.pitch).toBe(UNIFIED_VOICE_PITCH)
+    expect(legendaryTone.pitch).toBe(UNIFIED_VOICE_PITCH)
+  })
+
+  it('speaks only the pure score or pure award name with no extra adjectives', () => {
+    expect(buildRoundSpeechSegments(12, null).map((s) => s.text)).toEqual([
+      'twelve',
+    ])
+    expect(buildRoundSpeechSegments(60, null).map((s) => s.text)).toEqual([
+      'sixty',
+    ])
+    expect(buildRoundSpeechSegments(85, null).map((s) => s.text)).toEqual([
+      'eighty five',
+    ])
+
+    const oneBull = evaluateRoundAward([
+      createDartHit(25, 'OUTER_BULL'),
+      createDartHit(5, 'OUTER_SINGLE'),
+      createDartHit(5, 'OUTER_SINGLE'),
+    ])
+    expect(buildRoundSpeechSegments(60, oneBull).map((s) => s.text)).toEqual([
+      'Nice one',
+    ])
+
+    const lowTon = evaluateRoundAward([
+      createDartHit(20, 'TRIPLE'),
+      createDartHit(20, 'OUTER_SINGLE'),
+      createDartHit(20, 'OUTER_SINGLE'),
+    ])
+    expect(buildRoundSpeechSegments(100, lowTon).map((s) => s.text)).toEqual([
+      'Low ton',
+    ])
+
+    const highTon = evaluateRoundAward([
+      createDartHit(20, 'TRIPLE'),
+      createDartHit(20, 'TRIPLE'),
+      createDartHit(25, 'OUTER_BULL'),
+    ])
+    expect(buildRoundSpeechSegments(170, highTon).map((s) => s.text)).toEqual([
+      'High ton',
+    ])
+
+    const hatTrick = evaluateRoundAward([
+      createDartHit(25, 'OUTER_BULL'),
+      createDartHit(25, 'OUTER_BULL'),
+      createDartHit(25, 'OUTER_BULL'),
+    ])
+    expect(buildRoundSpeechSegments(150, hatTrick).map((s) => s.text)).toEqual([
+      'Hat trick',
+    ])
+
+    const ton80 = evaluateRoundAward([
+      createDartHit(20, 'TRIPLE'),
+      createDartHit(20, 'TRIPLE'),
+      createDartHit(20, 'TRIPLE'),
+    ])
+    expect(buildRoundSpeechSegments(180, ton80).map((s) => s.text)).toEqual([
+      'Ton eighty',
+    ])
+  })
+})

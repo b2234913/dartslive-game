@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest'
+import {
+  calculateCricketRating,
+  calculateDartsliveRating,
+  calculateZeroOneRating,
+  getFlightFromRating,
+  splitRatingDisplay,
+} from './rating'
+
+describe('Official DARTSLIVE Rating & Flight Calculator', () => {
+  it('maps 01 PPR accurately across all official DARTSLIVE boundaries', () => {
+    expect(calculateZeroOneRating(0)).toBe(1)
+    expect(calculateZeroOneRating(40)).toBe(2)
+    expect(calculateZeroOneRating(60)).toBe(6)
+    expect(calculateZeroOneRating(65)).toBe(7)
+    expect(calculateZeroOneRating(80)).toBe(10)
+    expect(calculateZeroOneRating(95)).toBe(13)
+    expect(calculateZeroOneRating(102)).toBe(14)
+    expect(calculateZeroOneRating(130)).toBe(18)
+    expect(calculateZeroOneRating(150)).toBe(18)
+  })
+
+  it('maps Cricket MPR accurately across all official DARTSLIVE boundaries', () => {
+    expect(calculateCricketRating(0)).toBe(1)
+    expect(calculateCricketRating(1.3)).toBe(2)
+    expect(calculateCricketRating(2.1)).toBe(6)
+    expect(calculateCricketRating(2.3)).toBe(7)
+    expect(calculateCricketRating(2.9)).toBe(10)
+    expect(calculateCricketRating(3.5)).toBe(13)
+    expect(calculateCricketRating(4.0)).toBe(15)
+    expect(calculateCricketRating(4.75)).toBe(18)
+  })
+
+  it('computes combined rating and Flight classes (C..SA)', () => {
+    // 01: 66.63 (~Rt 7.33), Cricket: 2.18 (~Rt 6.40) => ~6.86 -> B Flight
+    const rt = calculateDartsliveRating(66.63, 2.18)
+    expect(rt).not.toBeNull()
+    expect(rt!).toBeCloseTo(6.86, 1)
+    expect(getFlightFromRating(rt!).code).toBe('B')
+
+    expect(getFlightFromRating(1.5).code).toBe('C')
+    expect(getFlightFromRating(4.2).code).toBe('CC')
+    expect(getFlightFromRating(8.0).code).toBe('BB')
+    expect(getFlightFromRating(10.5).code).toBe('A')
+    expect(getFlightFromRating(14.9).code).toBe('AA')
+    expect(getFlightFromRating(16.0).code).toBe('SA')
+
+    expect(splitRatingDisplay(6.92)).toEqual({
+      whole: '6',
+      decimal: '92',
+      progress: 0.92,
+    })
+  })
+})

@@ -1,0 +1,144 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Noto Sans TC', 'Segoe UI', Roboto, sans-serif;
+    touch-action: manipulation;
+  }
+}
+
+@keyframes hit-pulse {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-hit-pulse {
+  animation: hit-pulse 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes award-pop {
+  0% {
+    transform: translateY(-16px) scale(0.82);
+    opacity: 0;
+  }
+  18% {
+    transform: translateY(0) scale(1.04);
+    opacity: 1;
+  }
+  30% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-award-pop {
+  animation: award-pop 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes shockwave-expand {
+  0% {
+    transform: scale(0.18);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+@keyframes spark-shoot {
+  0% {
+    transform: translate(0, 0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--spark-x), var(--spark-y)) scale(0.2);
+    opacity: 0;
+  }
+}
+
+@keyframes dart-fly-in {
+  0% {
+    transform: translate(26px, -38px) scale(1.65);
+    opacity: 0;
+  }
+  55% {
+    transform: translate(-2px, 2px) scale(0.95);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes score-float-up {
+  0% {
+    transform: translateY(6px) scale(0.7);
+    opacity: 0;
+  }
+  20% {
+    transform: translateY(-6px) scale(1.12);
+    opacity: 1;
+  }
+  75% {
+    transform: translateY(-22px) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-34px) scale(0.92);
+    opacity: 0;
+  }
+}
+
+@keyframes board-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-3px, 2px, 0);
+  }
+  45% {
+    transform: translate3d(3px, -2px, 0);
+  }
+  70% {
+    transform: translate3d(-2px, -1px, 0);
+  }
+}
+
+.animate-shockwave {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: shockwave-expand 580ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-spark {
+  animation: spark-shoot 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-dart-fly {
+  animation: dart-fly-in 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-score-float {
+  animation: score-float-up 950ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-board-shake {
+  animation: board-shake 240ms ease-out;
+}

@@ -1,0 +1,168 @@
+import type { DartHit } from '../board/types'
+import type { DartAward } from './awards'
+
+export type ZeroOneStartScore = 301 | 501 | 701
+export type InOutRule = 'open' | 'double' | 'master'
+export type CricketVariant = 'standard' | 'cutthroat' | 'noscore'
+export type PracticeMode =
+  | 'count_up'
+  | 'cricket_count_up'
+  | 'shoot_out'
+  | 'half_it'
+  | 'around_the_clock'
+
+export type LegGameType = '01' | 'cricket'
+export type MatchLength = 1 | 3 | 5
+export type MatchFormat = 'medley' | '01_only' | 'cricket_only'
+
+export interface GameConfig {
+  mode: '01' | 'cricket' | 'match' | 'practice'
+  players: string[]
+  // 01 settings
+  zeroOneStart: ZeroOneStartScore
+  inRule: InOutRule
+  outRule: InOutRule
+  fatBull: boolean
+  zeroOneMaxRounds: number // 0 = unlimited
+  // Cricket settings
+  cricketVariant: CricketVariant
+  cricketMaxRounds: number // 0 = unlimited
+  // Match settings
+  matchLength: MatchLength
+  matchFormat: MatchFormat
+  // Practice settings
+  practiceMode?: PracticeMode
+}
+
+export const CRICKET_TARGETS = [20, 19, 18, 17, 16, 15, 25] as const
+export type CricketTarget = (typeof CRICKET_TARGETS)[number]
+
+export interface TurnRecord {
+  round: number
+  playerIndex: number
+  darts: DartHit[]
+  pointsDelta: number
+  marksDelta: number
+  busted: boolean
+  award: DartAward | null
+}
+
+export interface ZeroOnePlayerState {
+  name: string
+  score: number
+  hasEntered: boolean
+  dartsThrown: number
+  pointsScored: number
+  roundScores: number[]
+}
+
+export interface ZeroOneState {
+  kind: '01'
+  startScore: ZeroOneStartScore
+  inRule: InOutRule
+  outRule: InOutRule
+  fatBull: boolean
+  maxRounds: number
+  players: ZeroOnePlayerState[]
+  currentPlayerIndex: number
+  round: number
+  turnDarts: DartHit[]
+  turnStartScore: number
+  turnStartEntered: boolean
+  turnBusted: boolean
+  waitingForChange: boolean
+  winnerIndex: number | null
+  lastAward: DartAward | null
+  history: TurnRecord[]
+}
+
+export interface CricketPlayerState {
+  name: string
+  score: number
+  /** Marks per target (0, 1, 2, 3 = closed) */
+  marks: Record<CricketTarget, number>
+  dartsThrown: number
+  totalMarks: number
+  roundsCompleted: number
+}
+
+export interface CricketState {
+  kind: 'cricket'
+  variant: CricketVariant
+  maxRounds: number
+  players: CricketPlayerState[]
+  currentPlayerIndex: number
+  round: number
+  turnDarts: DartHit[]
+  turnMarks: number
+  turnPoints: number
+  waitingForChange: boolean
+  winnerIndex: number | null
+  lastAward: DartAward | null
+  history: TurnRecord[]
+}
+
+export interface PracticePlayerState {
+  name: string
+  score: number
+  dartsThrown: number
+  totalMarks: number
+  roundScores: number[]
+  /** Shoot Out: numbers (1-20, 25) already hit */
+  hitTargets: number[]
+  /** Around the Clock: current target (1..20, then 25 for Bull, 26 = finished) */
+  clockTarget: number
+}
+
+export interface PracticeState {
+  kind: 'practice'
+  practiceMode: PracticeMode
+  fatBull: boolean
+  maxRounds: number
+  players: PracticePlayerState[]
+  currentPlayerIndex: number
+  round: number
+  turnDarts: DartHit[]
+  turnPoints: number
+  turnMarks: number
+  turnHitTarget: boolean
+  turnHalved: boolean
+  waitingForChange: boolean
+  winnerIndex: number | null
+  lastAward: DartAward | null
+  history: TurnRecord[]
+}
+
+export type ActiveLegState = ZeroOneState | CricketState | PracticeState
+
+export interface LegPlanItem {
+  legNumber: number
+  gameType: LegGameType | 'choice'
+}
+
+export interface MatchState {
+  config: GameConfig
+  legsToWin: number
+  legPlan: LegPlanItem[]
+  currentLegIndex: number
+  /** Number of legs won per player index */
+  legWins: number[]
+  /** Index of player who starts the current leg */
+  legStarterIndex: number
+  /** Active leg state (null only when waiting for user to choose decider game) */
+  activeLeg: ActiveLegState | null
+  /** Winner of current leg (before advancing to next leg) */
+  legWinnerIndex: number | null
+  /** Overall match champion */
+  matchWinnerIndex: number | null
+}
+
+export interface ThrowEffect {
+  busted: boolean
+  legWon: boolean
+  matchWon: boolean
+  turnEnded: boolean
+  roundTotal: number
+  roundAward: DartAward | null
+  cricketMarksAdded?: number
+}
