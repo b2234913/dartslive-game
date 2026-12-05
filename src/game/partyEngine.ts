@@ -15,12 +15,14 @@ export const PARTY_NUMBERS = Array.from({ length: 20 }, (_, i) => i + 1)
 export const TERRITORY_KEYS = [...PARTY_NUMBERS, 25]
 export const PIRATE_MAX_HP = 300
 
-const BRICK_ROWS = 9
-const BRICK_COLS = 9
-const BRICK_W = 40
-const BRICK_H = 36
-const WALL_LEFT = 70
-const WALL_TOP = 92
+const BRICK_ROWS = 8
+const BRICK_W = 54
+const BRICK_H = 49
+const WALL_LEFT = 34
+const WALL_TOP = 54
+const BOARD_CX = 250
+const BOARD_CY = 250
+const BOARD_CLIP_R = 194
 
 export function getPartyModeTitle(mode: PartyMode): string {
   switch (mode) {
@@ -81,34 +83,59 @@ export function rollPirateZones(rng: () => number = Math.random): {
 }
 
 /**
- * Generates a staggered running-bond masonry brick wall positioned directly behind
- * the 500x500 circular dartboard (bottom row = solid ground foundation).
+ * Generates a full-coverage, chunky running-bond masonry brick wall covering
+ * 100% of the circular dartboard (including Double 20, Double 3, Double 11, Double 6).
  */
 export function createBrickWall(): BrickCell[] {
-  const bricks: BrickCell[] = []
+  const rawBricks: BrickCell[] = []
   for (let row = 0; row < BRICK_ROWS; row++) {
     const isStaggered = row % 2 === 1
-    const colsInRow = isStaggered ? BRICK_COLS - 1 : BRICK_COLS
-    const rowOffsetX = isStaggered ? BRICK_W / 2 : 0
+    const colsInRow = isStaggered ? 9 : 8
+    const rowOffsetX = isStaggered ? -BRICK_W / 2 : 0
     for (let col = 0; col < colsInRow; col++) {
       const x = WALL_LEFT + rowOffsetX + col * BRICK_W + BRICK_W / 2
       const y = WALL_TOP + row * BRICK_H + BRICK_H / 2
-      // Color tiers from top (golden/coral roof) to bottom (sturdy cyan/stone foundation)
-      const tier = row <= 1 ? 3 : row <= 3 ? 2 : row <= 6 ? 1 : 0
-      bricks.push({
+      const w = BRICK_W - 3
+      const h = BRICK_H - 3
+
+      // Keep every brick whose rectangle intersects the playable dartboard circle (r <= 194)
+      const nearestX = Math.max(x - w / 2, Math.min(BOARD_CX, x + w / 2))
+      const nearestY = Math.max(y - h / 2, Math.min(BOARD_CY, y + h / 2))
+      const distToCenter = Math.hypot(nearestX - BOARD_CX, nearestY - BOARD_CY)
+      if (distToCenter > BOARD_CLIP_R - 4) continue
+
+      const tier = row <= 1 ? 3 : row <= 3 ? 2 : row <= 5 ? 1 : 0
+      rawBricks.push({
         id: `b_${row}_${col}`,
         row,
         col,
         x,
         y,
-        w: BRICK_W - 2,
-        h: BRICK_H - 2,
+        w,
+        h,
         tier,
+        isFoundation: false,
         status: 'intact',
       })
     }
   }
-  return bricks
+
+  // Mark bottom-rim bricks (resting directly on the circular bottom wall with no brick below)
+  // as structural foundation bricks so the initial wall is 100% stable.
+  return rawBricks.map((b) => {
+    const bLeft = b.x - b.w / 2
+    const bRight = b.x + b.w / 2
+    const hasSupportBelow = rawBricks.some((other) => {
+      if (other.row !== b.row + 1) return false
+      const oLeft = other.x - other.w / 2
+      const oRight = other.x + other.w / 2
+      return Math.min(bRight, oRight) - Math.max(bLeft, oLeft) >= 6
+    })
+    return {
+      ...b,
+      isFoundation: !hasSupportBelow,
+    }
+  })
 }
 
 /**
@@ -144,7 +171,7 @@ export function dartHitToBoardImpact(
           : 184 // DOUBLE
 
   const radius =
-    hit.ring === 'TRIPLE' ? 44 : hit.ring === 'DOUBLE' ? 34 : 22
+    hit.ring === 'TRIPLE' ? 50 : hit.ring === 'DOUBLE' ? 40 : 28
 
   return {
     x: cx + r * Math.cos(angleRad),
@@ -180,9 +207,11 @@ export function simulateWallCollapse(bricks: BrickCell[]): {
     }
 
     const stableIds = new Set<string>()
-    // Ground foundation row is always stable if intact
-    for (const b of intactByRow.get(BRICK_ROWS - 1) ?? []) {
-      stableIds.add(b.id)
+    // Foundation bricks resting on the circular lower rim are anchored if intact
+    for (const b of next) {
+      if (b.status === 'intact' && (b.isFoundation || b.row === BRICK_ROWS - 1)) {
+        stableIds.add(b.id)
+      }
     }
 
     // Propagate stability upward from row BRICK_ROWS - 2 to row 0
@@ -192,9 +221,11 @@ export function simulateWallCollapse(bricks: BrickCell[]): {
         stableIds.has(b.id),
       )
 
-      const maxColInRow = row % 2 === 1 ? BRICK_COLS - 2 : BRICK_COLS - 1
+      const minCol = rowBricks.reduce((m, r) => Math.min(m, r.col), Infinity)
+      const maxCol = rowBricks.reduce((m, r) => Math.max(m, r.col), -Infinity)
 
       for (const b of rowBricks) {
+        if (stableIds.has(b.id)) continue
         const bLeft = b.x - b.w / 2
         const bRight = b.x + b.w / 2
 
@@ -208,9 +239,9 @@ export function simulateWallCollapse(bricks: BrickCell[]): {
         if (supports.length >= 2) {
           stableIds.add(b.id)
         } else if (supports.length === 1) {
-          // Single-side support holds ONLY if anchored at the wall edge
+          // Single-side support holds ONLY if anchored at the row outer rim
           // or braced on BOTH left & right by intact neighbors (masonry arch)
-          const isEdge = b.col === 0 || b.col === maxColInRow
+          const isEdge = b.col === minCol || b.col === maxCol
           const hasLeft = rowBricks.some((n) => n.col === b.col - 1)
           const hasRight = rowBricks.some((n) => n.col === b.col + 1)
           if (isEdge || (hasLeft && hasRight)) {

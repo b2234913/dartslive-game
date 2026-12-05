@@ -169,6 +169,8 @@ export interface BrickCell {
   h: number
   /** Material color tier (0=stone/cyan, 1=amber, 2=coral, 3=gold bonus) */
   tier: number
+  /** True for bottom-arc bricks resting directly on the board rim foundation */
+  isFoundation?: boolean
   status: 'intact' | 'smashed' | 'collapsed'
 }
 

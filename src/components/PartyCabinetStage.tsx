@@ -327,7 +327,7 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
       </div>
 
       {/* Circular Dartboard Wireframe Overlaid Directly Over 2D Structural Brick Wall */}
-      <div className="w-[min(82vw,58vh,470px)] aspect-square shrink-0">
+      <div className="w-[min(86vw,64vh,520px)] aspect-square shrink-0">
         <svg viewBox="0 0 500 500" className="w-full h-full drop-shadow-2xl">
           <defs>
             <clipPath id="brick-board-clip">
@@ -347,18 +347,8 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
           />
           <circle cx={CX} cy={CY} r={196} fill="#0a0f1d" />
 
-          {/* LAYER 1: 2D Masonry Brick Wall Behind the Circular Dartboard */}
+          {/* LAYER 1: 2D Masonry Brick Wall Filling 100% Behind the Circular Dartboard */}
           <g clipPath="url(#brick-board-clip)">
-            {/* Solid ground foundation beam at y = 416 */}
-            <rect x={50} y={416} width={400} height={32} fill="#1e293b" />
-            <line
-              x1={50}
-              y1={416}
-              x2={450}
-              y2={416}
-              stroke="#64748b"
-              strokeWidth="3"
-            />
 
             {state.bricks.map((b) => {
               const col = BRICK_TIER_COLORS[b.tier] ?? BRICK_TIER_COLORS[0]

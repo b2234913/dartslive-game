@@ -70,12 +70,19 @@ describe('Party Game Engine', () => {
     expect(state.maxRounds).toBe(5)
     expect(state.bricks.length).toBeGreaterThan(50)
 
-    // Test structural collapse physics directly on a fresh wall: removing the bottom foundation row collapses the entire wall!
+    // Verify initial wall is 100% stable and covers Double 3 & Double 20 with zero empty gaps!
+    expect(simulateWallCollapse(state.bricks).collapsedIds).toHaveLength(0)
+    const d3Hit = applyPartyDart(state, createDartHit(3, 'DOUBLE'))
+    expect(d3Hit.state.lastSmashedBrickIds.length).toBeGreaterThan(0)
+    const d20Hit = applyPartyDart(state, createDartHit(20, 'DOUBLE'))
+    expect(d20Hit.state.lastSmashedBrickIds.length).toBeGreaterThan(0)
+
+    // Test structural collapse physics directly on a fresh wall: removing foundation bricks collapses the entire wall!
     const cutFoundation = state.bricks.map((b) =>
-      b.row === 8 ? { ...b, status: 'smashed' as const } : b,
+      b.isFoundation ? { ...b, status: 'smashed' as const } : b,
     )
     const collapsed = simulateWallCollapse(cutFoundation)
-    expect(collapsed.collapsedIds.length).toBeGreaterThan(50)
+    expect(collapsed.collapsedIds.length).toBeGreaterThan(30)
     expect(
       collapsed.bricks.filter((b) => b.status === 'intact').length,
     ).toBe(0)
