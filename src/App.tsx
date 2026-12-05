@@ -2152,6 +2152,22 @@ export default function App() {
           </>
         )}
       </main>
+
+      {/* Non-Commercial Research Disclaimer Footer (hidden during full-screen gameplay) */}
+      {!isInActiveGame && (
+        <footer className="shrink-0 border-t border-slate-800/70 bg-slate-950/90 px-4 py-3 text-center text-[11px] text-slate-500 leading-relaxed">
+          <div className="mx-auto max-w-5xl">
+            <strong className="text-slate-400">免責聲明：</strong>
+            本專案為個人技術研究與居家練鏢興趣作品，與 DARTSLIVE Co., Ltd.
+            無任何官方關聯或授權關係，所有商標歸原權利人所有。
+            <span className="text-amber-400/80 font-semibold">
+              {' '}
+              嚴禁任何形式之商業營利使用
+            </span>
+            ；本軟體依現況提供（AS-IS），使用者請自行承擔使用與本機資料保存風險。
+          </div>
+        </footer>
+      )}
     </div>
   )
 }

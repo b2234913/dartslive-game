@@ -1,5 +1,8 @@
 # DARTSLIVE Home Web
 
+> ⚠️ **非官方研究性質專案 — 禁止商業用途**  
+> 本專案僅供個人技術研究、學習 Web Bluetooth 協議與居家休閒練鏢使用，與 DARTSLIVE Co., Ltd. 無任何官方關聯或授權關係，**請勿用於任何商業營利用途**。詳見下方 [免責聲明](#-免責聲明與非商業使用條款-disclaimer)。
+
 專為 **DARTSLIVE Home** 家用電子飛鏢靶打造的跨裝置網頁平台（支援 PWA 安裝），提供 **Web Bluetooth 直連**、完整 01 / Cricket / Match / Practice / Party 飛鏢遊戲，以及 **DARTSLIVE Rating 玩家數據系統**。
 
 ## 主要功能
@@ -37,3 +40,15 @@ npm test
 npm run lint
 npm run build
 ```
+
+---
+
+## ⚠️ 免責聲明與非商業使用條款 (Disclaimer)
+
+1. **個人研究與學習用途**：本專案為個人興趣開發之技術研究作品，僅供學習 Web Bluetooth、Web Audio、PWA 及個人居家休閒練鏢交流使用。
+2. **禁止商業用途（Non-Commercial Use Only）**：本專案**嚴禁使用於任何商業用途**，包括但不限於商業營業場所之飛鏢機台替代、付費對戰服務、收費販售、商業廣告或任何形式之營利行為。
+3. **非官方專案與商標聲明**：本專案為獨立非官方專案，與 **DARTSLIVE Co., Ltd.** 及其任何關聯企業均無官方合作、背書、贊助或授權關係。本專案所提及之「DARTSLIVE」、「DARTSLIVE Home」等名稱、術語與商標均歸原權利人所有，僅用於說明硬體相容性。
+4. **無擔保與使用風險自負**：本軟體依「現況（AS-IS）」提供，作者不對其穩定性、正確性、特定用途適用性或資料保存提供任何明示或默示之擔保。使用者因使用本專案所產生之任何直接或間接損失（包含硬體相容性、瀏覽器本機資料遺失、或居家投鏢安全等），均由使用者自行承擔。
+5. **使用者自訂素材責任**：透過本專案上傳之個人大頭貼、自訂音效或未來主題素材均僅存放於使用者裝置本機瀏覽器中，使用者應自行確保所上傳素材不侵害第三方著作權或其他合法權益。
+
+> **English Notice:** This is an independent, unofficial, non-commercial hobby & technical research project for personal home practice and Web Bluetooth study. It is **not affiliated with, endorsed by, or sponsored by DARTSLIVE Co., Ltd.** All trademarks belong to their respective owners and are used solely to indicate hardware compatibility. **Commercial use is strictly prohibited.** Provided "AS-IS" without warranty of any kind.
