@@ -65,12 +65,24 @@ export interface GameSystemControls {
   onToggleWakeLock: () => void
 }
 
+export interface TurnTransitionInfo {
+  key: number
+  playerIndex: number
+  playerName: string
+  avatarDataUrl?: string
+  round: number
+  maxRounds: number
+  isFinalRound: boolean
+  isSolo: boolean
+}
+
 interface GamePlayViewProps {
   match: MatchState
   playerAvatars?: Array<string | undefined>
   canUndo: boolean
   activeHit: DartHit | null
   hitPulseKey: number
+  turnTransition?: TurnTransitionInfo | null
   deciderBullHits: DartHit[]
   onResetDeciderBullHits: () => void
   testedSegmentKeys: Set<string>
@@ -867,6 +879,7 @@ export function GamePlayView({
   canUndo,
   activeHit,
   hitPulseKey,
+  turnTransition,
   deciderBullHits,
   onResetDeciderBullHits,
   testedSegmentKeys,
@@ -972,6 +985,7 @@ export function GamePlayView({
             <DeciderLegCard
               match={match}
               bullHits={deciderBullHits}
+              soundEnabled={systemControls?.soundEnabled ?? true}
               onResetBullHits={onResetDeciderBullHits}
               onSelectDeciderGame={onSelectDeciderGame}
             />
@@ -984,8 +998,8 @@ export function GamePlayView({
         <section
           className={`relative flex-1 min-h-0 overflow-hidden bg-gradient-to-b ${stageBgClass} flex flex-col`}
         >
-          {/* Cabinet Top Bar: Left Mode Ribbon + Larger Round Details | Right Long-Press Undo 3-Dart Slots */}
-          <div className="relative z-10 shrink-0 flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 p-3 sm:p-4 pb-0">
+          {/* Cabinet Top Bar: Left Mode Ribbon + Round Details | Right OPTION + 3-Dart Slots */}
+          <div className="relative z-10 shrink-0 flex items-start justify-between gap-2.5 p-3 sm:p-4 pb-0">
             <div className="inline-flex flex-col items-start">
               <div
                 className={`px-5 py-1.5 text-2xl sm:text-4xl font-black tracking-tight shadow-lg ${ribbonStyle.bg}`}
@@ -993,9 +1007,16 @@ export function GamePlayView({
                 {ribbonStyle.title}
               </div>
               <div className="bg-black/75 border border-white/15 px-4 py-1.5 text-sm sm:text-lg font-mono font-extrabold tracking-wider text-slate-100 flex flex-wrap items-center gap-2.5">
-                <span>
-                  {leg.round}
-                  {leg.maxRounds > 0 ? ` / ${leg.maxRounds}` : ''} ROUND
+                <span
+                  className={
+                    leg.maxRounds > 0 && leg.round === leg.maxRounds
+                      ? 'text-amber-300'
+                      : ''
+                  }
+                >
+                  {leg.maxRounds > 0 && leg.round === leg.maxRounds
+                    ? `FINAL ROUND (${leg.round}/${leg.maxRounds})`
+                    : `${leg.round}${leg.maxRounds > 0 ? ` / ${leg.maxRounds}` : ''} ROUND`}
                 </span>
                 {isMultiLeg && (
                   <span className="text-amber-300">
@@ -1010,13 +1031,25 @@ export function GamePlayView({
               </div>
             </div>
 
-            <DartSlotsColumn
-              darts={turnDarts}
-              fatBull={fatBull}
-              isCricket={leg.kind === 'cricket'}
-              canUndo={canUndo}
-              onUndo={onUndo}
-            />
+            <div className="flex flex-col items-end gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setOptionsOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-slate-950/80 px-3 py-1.5 text-xs sm:text-sm font-bold tracking-wide text-slate-300 hover:border-cyan-400/60 hover:bg-slate-900 hover:text-white active:scale-95 transition shadow-md backdrop-blur-sm"
+                title="開啟遊戲選單（重新開始、回大廳、手動靶盤與系統設定）"
+              >
+                <Settings className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-slate-400" />
+                <span>OPTION</span>
+              </button>
+
+              <DartSlotsColumn
+                darts={turnDarts}
+                fatBull={fatBull}
+                isCricket={leg.kind === 'cricket'}
+                canUndo={canUndo}
+                onUndo={onUndo}
+              />
+            </div>
           </div>
 
           {/* Center Scoreboard Stage (fits viewport without scrolling) */}
@@ -1027,21 +1060,6 @@ export function GamePlayView({
               <CricketCabinetStage state={leg} />
             ) : (
               <PracticeCabinetStage state={leg} />
-            )}
-
-            {/* === BOTTOM-LEFT SINGLE CLEAN OPTION BUTTON === */}
-            {match.legWinnerIndex === null && (
-              <div className="absolute left-3 sm:left-5 bottom-3 sm:bottom-4 z-20">
-                <button
-                  type="button"
-                  onClick={() => setOptionsOpen(true)}
-                  className="inline-flex items-center gap-2 rounded-2xl border border-white/15 bg-slate-950/75 px-4 py-2.5 sm:px-5 sm:py-3 text-sm sm:text-base font-bold tracking-wide text-slate-300 hover:border-cyan-400/60 hover:bg-slate-900 hover:text-white active:scale-95 transition shadow-lg backdrop-blur-sm"
-                  title="開啟遊戲選單（重新開始、回大廳、手動靶盤與系統設定）"
-                >
-                  <Settings className="h-4 w-4 sm:h-5 sm:w-5 text-slate-400" />
-                  <span>OPTION</span>
-                </button>
-              </div>
             )}
 
             {/* === BOTTOM-RIGHT NEXT PLAYER / AUTO-COUNTDOWN BUTTON === */}
@@ -1092,6 +1110,62 @@ export function GamePlayView({
                     />
                   )}
                 </button>
+              </div>
+            )}
+
+            {/* === 1.45-SECOND PLAYER CHANGE / FINAL ROUND TRANSITION OVERLAY === */}
+            {turnTransition && match.legWinnerIndex === null && (
+              <div
+                key={`turn-transition-${turnTransition.key}`}
+                className="animate-turn-overlay pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-slate-950/72 backdrop-blur-sm overflow-hidden"
+              >
+                <div
+                  className={`animate-turn-stripe w-[115%] py-6 sm:py-8 px-6 border-y-2 shadow-2xl flex flex-col items-center justify-center gap-2.5 ${
+                    turnTransition.isFinalRound
+                      ? 'border-amber-400 bg-gradient-to-r from-red-950/95 via-amber-600/35 to-red-950/95 shadow-amber-500/30'
+                      : 'border-cyan-400/70 bg-gradient-to-r from-slate-950/95 via-cyan-950/90 to-slate-950/95 shadow-cyan-500/25'
+                  }`}
+                >
+                  <div className="skew-x-12 flex flex-col items-center gap-2.5 text-center">
+                    <div
+                      className={`inline-flex items-center gap-2 rounded-full px-4 py-1 text-xs sm:text-sm font-black tracking-[0.25em] uppercase ${
+                        turnTransition.isFinalRound
+                          ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 shadow-lg shadow-amber-500/40'
+                          : 'bg-cyan-400/20 border border-cyan-400/50 text-cyan-200'
+                      }`}
+                    >
+                      {turnTransition.isFinalRound
+                        ? '⚡ FINAL ROUND ⚡'
+                        : turnTransition.isSolo
+                          ? 'NEXT ROUND'
+                          : 'PLAYER CHANGE'}
+                    </div>
+
+                    <div className="flex items-center justify-center gap-3.5 sm:gap-5">
+                      <PlayerAvatar
+                        name={turnTransition.playerName}
+                        avatarDataUrl={turnTransition.avatarDataUrl}
+                        size="xl"
+                        className={`ring-4 ${
+                          turnTransition.isFinalRound
+                            ? 'ring-amber-400/80 shadow-xl shadow-amber-500/30'
+                            : 'ring-cyan-400/70 shadow-xl shadow-cyan-500/25'
+                        }`}
+                      />
+                      <div className="text-left">
+                        <div className="text-xs sm:text-sm font-mono font-bold tracking-widest text-slate-300 uppercase">
+                          ROUND {turnTransition.round}
+                          {turnTransition.maxRounds > 0
+                            ? ` / ${turnTransition.maxRounds}`
+                            : ''}
+                        </div>
+                        <div className="text-3xl sm:text-5xl font-black tracking-tight text-white drop-shadow-lg">
+                          {turnTransition.playerName}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
 

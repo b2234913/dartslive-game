@@ -11,10 +11,12 @@ import {
 import { useEffect, useState } from 'react'
 import type { DartHit } from '../board/types'
 import type { GameConfig } from '../game/types'
+import { playCoinFlipSound, playCoinResultSound } from '../utils/sound'
 
 interface FirstThrowModalProps {
   pendingConfig: GameConfig | null
   bullOffHits: DartHit[]
+  soundEnabled?: boolean
   onResetBullOffHits: () => void
   onConfirmOrder: (reorderedConfig: GameConfig) => void
   onCancel: () => void
@@ -48,6 +50,7 @@ function applyPlayerOrder(
 export function FirstThrowModal({
   pendingConfig,
   bullOffHits,
+  soundEnabled = true,
   onResetBullOffHits,
   onConfirmOrder,
   onCancel,
@@ -66,14 +69,20 @@ export function FirstThrowModal({
     pendingConfig ? buildIndexedPlayers(pendingConfig) : [],
   )
 
-  // Trigger coin-flip animation whenever modal opens for 2 players or user re-flips
+  // Trigger metallic coin-flip sound + animation whenever modal opens for 2 players or user re-flips
   useEffect(() => {
     if (!pendingConfig || !isTwoPlayer) return
+    if (soundEnabled) {
+      playCoinFlipSound()
+    }
     const timer = window.setTimeout(() => {
       setCoinFlipping(false)
+      if (soundEnabled) {
+        playCoinResultSound()
+      }
     }, 1050)
     return () => window.clearTimeout(timer)
-  }, [pendingConfig, isTwoPlayer, coinRound])
+  }, [pendingConfig, isTwoPlayer, coinRound, soundEnabled])
 
   if (!pendingConfig) return null
 

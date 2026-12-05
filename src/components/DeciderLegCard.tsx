@@ -2,10 +2,12 @@ import { ArrowLeft, Coins, RefreshCw, Swords, Target } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { DartHit } from '../board/types'
 import type { LegGameType, MatchState } from '../game/types'
+import { playCoinFlipSound, playCoinResultSound } from '../utils/sound'
 
 interface DeciderLegCardProps {
   match: MatchState
   bullHits: DartHit[]
+  soundEnabled?: boolean
   onResetBullHits: () => void
   onSelectDeciderGame: (gameType: LegGameType, starterIndex: number) => void
 }
@@ -15,6 +17,7 @@ type DeciderStep = 'cork' | 'attack_choice' | 'game_choice'
 export function DeciderLegCard({
   match,
   bullHits,
+  soundEnabled = true,
   onResetBullHits,
   onSelectDeciderGame,
 }: DeciderLegCardProps) {
@@ -40,11 +43,17 @@ export function DeciderLegCard({
 
   useEffect(() => {
     if (step !== 'cork') return
+    if (soundEnabled) {
+      playCoinFlipSound()
+    }
     const timer = window.setTimeout(() => {
       setCoinFlipping(false)
+      if (soundEnabled) {
+        playCoinResultSound()
+      }
     }, 1050)
     return () => window.clearTimeout(timer)
-  }, [step, coinRound])
+  }, [step, coinRound, soundEnabled])
 
   const handleRethrowCoin = () => {
     setCoinWinnerIdx(Math.floor(Math.random() * players.length))

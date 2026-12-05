@@ -49,7 +49,10 @@ import { AwardOverlay } from './components/AwardOverlay'
 import { DailyRecordsView } from './components/DailyRecordsView'
 import { FirstThrowModal } from './components/FirstThrowModal'
 import { GameLobby } from './components/GameLobby'
-import { GamePlayView } from './components/GamePlayView'
+import {
+  GamePlayView,
+  type TurnTransitionInfo,
+} from './components/GamePlayView'
 import { InteractiveDartboard } from './components/InteractiveDartboard'
 import {
   MatchIntroSplash,
@@ -98,6 +101,7 @@ import {
   playAwardFanfare,
   playBustSound,
   playChangeSound,
+  playFinalRoundSound,
   playGameStartSound,
   playHitSound,
   playRoundMoodStinger,
@@ -275,6 +279,9 @@ export default function App() {
     players: IntroSplashPlayer[]
   } | null>(null)
   const introTimerRef = useRef<number | null>(null)
+  const [turnTransition, setTurnTransition] =
+    useState<TurnTransitionInfo | null>(null)
+  const turnTransitionTimerRef = useRef<number | null>(null)
 
   const pendingStartRef = useRef(pendingStartConfig)
   useEffect(() => {
@@ -292,6 +299,25 @@ export default function App() {
       introTimerRef.current = null
     }
     setIntroSplash(null)
+  }, [])
+
+  const dismissTurnTransition = useCallback(() => {
+    if (turnTransitionTimerRef.current !== null) {
+      window.clearTimeout(turnTransitionTimerRef.current)
+      turnTransitionTimerRef.current = null
+    }
+    setTurnTransition(null)
+  }, [])
+
+  const showTurnTransition = useCallback((info: TurnTransitionInfo) => {
+    if (turnTransitionTimerRef.current !== null) {
+      window.clearTimeout(turnTransitionTimerRef.current)
+    }
+    setTurnTransition(info)
+    turnTransitionTimerRef.current = window.setTimeout(() => {
+      setTurnTransition(null)
+      turnTransitionTimerRef.current = null
+    }, 1450)
   }, [])
 
   const triggerMatchIntroSplash = useCallback((nextMatch: MatchState) => {
@@ -409,6 +435,9 @@ export default function App() {
       if (introTimerRef.current !== null) {
         window.clearTimeout(introTimerRef.current)
       }
+      if (turnTransitionTimerRef.current !== null) {
+        window.clearTimeout(turnTransitionTimerRef.current)
+      }
     }
   }, [])
 
@@ -451,6 +480,7 @@ export default function App() {
       setMatch(nextMatch)
       setUndoStack([])
       setActiveAward(null)
+      dismissTurnTransition()
       setLastEvent(null)
       setActiveView('games')
       triggerMatchIntroSplash(nextMatch)
@@ -466,7 +496,12 @@ export default function App() {
         } — 玩家：${config.players.join(', ')}`,
       )
     },
-    [appendLog, triggerMatchIntroSplash, updateRecordsStore],
+    [
+      appendLog,
+      dismissTurnTransition,
+      triggerMatchIntroSplash,
+      updateRecordsStore,
+    ],
   )
 
   const handleStartGame = useCallback(
@@ -477,7 +512,8 @@ export default function App() {
         setBullOffHits([])
         setPendingModalKey((k) => k + 1)
         setPendingStartConfig(config)
-        if (soundEnabledRef.current) {
+        // 2P modal immediately plays metallic coin-flip SFX; 3-4P plays transition SFX
+        if (config.players.length > 2 && soundEnabledRef.current) {
           playChangeSound()
         }
         return
@@ -490,6 +526,7 @@ export default function App() {
   const applyDartToActiveMatch = useCallback(
     (hit: DartHit, rawHex?: string, source: ConnectionMode = 'mock') => {
       dismissIntroSplash()
+      dismissTurnTransition()
       const current = matchRef.current
       if (!current || !current.activeLeg) return
       if (current.legWinnerIndex !== null || current.matchWinnerIndex !== null) {
@@ -606,6 +643,7 @@ export default function App() {
     [
       appendLog,
       dismissIntroSplash,
+      dismissTurnTransition,
       getPlayerSoundProfile,
       showAwardBanner,
       updateRecordsStore,
@@ -616,22 +654,17 @@ export default function App() {
     const current = matchRef.current
     if (!current) return
 
-    const activeIdx = current.activeLeg?.currentPlayerIndex ?? 0
-    const activePlayerName = current.activeLeg?.players[activeIdx]?.name
-    const activeTracked = current.config.playerTracked?.[activeIdx] !== false
-    const activeSound = getPlayerSoundProfile(activePlayerName, activeTracked)
-
-    if (soundEnabledRef.current) {
-      playChangeSound(activeSound)
-    }
-
     // Pressing physical CHANGE after winning a leg advances straight to the next leg!
     if (current.legWinnerIndex !== null && current.matchWinnerIndex === null) {
+      if (soundEnabledRef.current) {
+        playChangeSound()
+      }
       const next = startNextLeg(current)
       matchRef.current = next
       setMatch(next)
       setUndoStack([])
       setActiveAward(null)
+      dismissTurnTransition()
       setLastEvent(null)
       if (next.activeLeg) {
         triggerMatchIntroSplash(next)
@@ -653,19 +686,59 @@ export default function App() {
       updateRecordsStore((prev) =>
         appendCompletedLegRecords(prev, completedLeg, new Date(), trackedFlags),
       )
+      dismissTurnTransition()
       if (soundEnabledRef.current) {
         playVictorySound()
       }
       announceGameShot(next.matchWinnerIndex !== null, voiceEnabledRef.current)
+    } else if (next.activeLeg) {
+      const nextLeg = next.activeLeg
+      const nextIdx = nextLeg.currentPlayerIndex
+      const nextPlayerName = nextLeg.players[nextIdx]?.name ?? ''
+      const nextTracked = next.config.playerTracked?.[nextIdx] !== false
+      const nextSound = getPlayerSoundProfile(nextPlayerName, nextTracked)
+      const nextAvatar = nextTracked
+        ? findUserProfileByName(recordsStoreRef.current.users, nextPlayerName)
+            ?.avatarDataUrl
+        : undefined
+      const isFinalRound =
+        nextLeg.maxRounds > 0 && nextLeg.round === nextLeg.maxRounds
+
+      if (soundEnabledRef.current) {
+        if (isFinalRound) {
+          // Play distinct ~1s Final Round alert SFX when the last round begins
+          playFinalRoundSound()
+        } else {
+          playChangeSound(nextSound)
+        }
+      }
+
+      showTurnTransition({
+        key: Date.now(),
+        playerIndex: nextIdx,
+        playerName: nextPlayerName,
+        avatarDataUrl: nextAvatar,
+        round: nextLeg.round,
+        maxRounds: nextLeg.maxRounds,
+        isFinalRound,
+        isSolo: nextLeg.players.length === 1,
+      })
     }
     setUndoStack((prev) => [...prev.slice(-39), current])
     matchRef.current = next
     setMatch(next)
     setActiveAward(null)
     setLastEvent(null)
-  }, [getPlayerSoundProfile, triggerMatchIntroSplash, updateRecordsStore])
+  }, [
+    dismissTurnTransition,
+    getPlayerSoundProfile,
+    showTurnTransition,
+    triggerMatchIntroSplash,
+    updateRecordsStore,
+  ])
 
   const handleMatchUndo = useCallback(() => {
+    dismissTurnTransition()
     setUndoStack((prev) => {
       if (prev.length === 0) return prev
       const previousState = prev[prev.length - 1]
@@ -674,7 +747,7 @@ export default function App() {
       setActiveAward(null)
       return prev.slice(0, -1)
     })
-  }, [])
+  }, [dismissTurnTransition])
 
   const handleStartNextLeg = useCallback(
     (chosenType?: LegGameType) => {
@@ -717,12 +790,13 @@ export default function App() {
   }, [launchMatchNow])
 
   const handleExitToLobby = useCallback(() => {
+    dismissTurnTransition()
     matchRef.current = null
     setMatch(null)
     setUndoStack([])
     setActiveAward(null)
     setLastEvent(null)
-  }, [])
+  }, [dismissTurnTransition])
 
   // --- Unified Board Event Router (BLE / Bridge / Mock) ---
   const handleBoardEvent = useCallback(
@@ -1172,6 +1246,7 @@ export default function App() {
           key={pendingModalKey}
           pendingConfig={pendingStartConfig}
           bullOffHits={bullOffHits}
+          soundEnabled={soundEnabled}
           onResetBullOffHits={() => setBullOffHits([])}
           onConfirmOrder={(reordered) => {
             setPendingStartConfig(null)
@@ -1489,6 +1564,7 @@ export default function App() {
               canUndo={undoStack.length > 0}
               activeHit={activeHit}
               hitPulseKey={hitPulseKey}
+              turnTransition={turnTransition}
               deciderBullHits={bullOffHits}
               onResetDeciderBullHits={() => setBullOffHits([])}
               testedSegmentKeys={testedSegmentKeys}

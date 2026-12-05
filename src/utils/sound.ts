@@ -814,6 +814,140 @@ export function playVictorySound(): void {
   playAwardFanfare('legendary')
 }
 
+/**
+ * Classic realistic metallic coin flick & airborne spinning ring
+ * (Bessel-mode inharmonic metallic partials + 14 Hz spin flutter, ~1.0s).
+ */
+export function playCoinFlipSound(): void {
+  const engine = getAudioEngine()
+  if (!engine) return
+  const { ctx, dest } = engine
+  const now = ctx.currentTime
+
+  // 1. Crisp thumb-nail flick transient
+  playNoiseBurst({
+    duration: 0.024,
+    gain: 0.24,
+    filterType: 'bandpass',
+    startFreq: 4800,
+    endFreq: 2600,
+    q: 2.2,
+    attackRatio: 0.05,
+  })
+  playOsc(1650, 0.032, { type: 'triangle', gain: 0.16, endFreq: 3100, attack: 0.002 })
+
+  // 2. Spinning metallic coin ring (inharmonic silver/brass coin partials + LFO spin flutter)
+  const duration = 0.98
+  const masterGain = ctx.createGain()
+  masterGain.gain.setValueAtTime(0.0008, now)
+  masterGain.gain.exponentialRampToValueAtTime(0.32, now + 0.008)
+  masterGain.gain.exponentialRampToValueAtTime(0.0008, now + duration)
+
+  // Subtle amplitude modulation to emulate the coin spinning in mid-air
+  const lfo = ctx.createOscillator()
+  const lfoDepth = ctx.createGain()
+  const amGain = ctx.createGain()
+  amGain.gain.setValueAtTime(0.84, now)
+  lfo.frequency.setValueAtTime(15, now)
+  lfo.frequency.exponentialRampToValueAtTime(9.5, now + duration)
+  lfoDepth.gain.setValueAtTime(0.16, now)
+  lfo.connect(lfoDepth)
+  lfoDepth.connect(amGain.gain)
+
+  masterGain.connect(amGain)
+  amGain.connect(dest)
+
+  // Classic circular metal coin resonant overtones
+  const partials: Array<{ freq: number; amp: number; decay: number }> = [
+    { freq: 2640, amp: 0.34, decay: 0.96 },
+    { freq: 4195, amp: 0.28, decay: 0.88 },
+    { freq: 6180, amp: 0.2, decay: 0.72 },
+    { freq: 7860, amp: 0.12, decay: 0.52 },
+    { freq: 10420, amp: 0.07, decay: 0.3 },
+  ]
+
+  for (const p of partials) {
+    const osc = ctx.createOscillator()
+    const pGain = ctx.createGain()
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(p.freq, now)
+    // Tiny upward shimmer right at flick
+    osc.frequency.exponentialRampToValueAtTime(p.freq * 1.006, now + 0.06)
+    osc.frequency.exponentialRampToValueAtTime(p.freq, now + p.decay)
+
+    pGain.gain.setValueAtTime(p.amp, now)
+    pGain.gain.exponentialRampToValueAtTime(0.0005, now + p.decay)
+
+    osc.connect(pGain)
+    pGain.connect(masterGain)
+    osc.start(now)
+    osc.stop(now + p.decay + 0.03)
+  }
+
+  lfo.start(now)
+  lfo.stop(now + duration + 0.03)
+}
+
+/**
+ * Crisp metallic coin catch / landing double-clink when the coin toss result locks in.
+ */
+export function playCoinResultSound(): void {
+  // Catch / slap metallic clink
+  playNoiseBurst({
+    duration: 0.035,
+    gain: 0.18,
+    filterType: 'bandpass',
+    startFreq: 3400,
+    endFreq: 1600,
+    q: 1.8,
+  })
+  playOsc(2640, 0.14, { type: 'sine', gain: 0.15, attack: 0.002 })
+  playOsc(4195, 0.11, { type: 'sine', gain: 0.11, attack: 0.002 })
+  // Bright result lock-in chime
+  playDingHit(1318.51, 0.06, 0.22, 0.16)
+  playDingHit(1760, 0.13, 0.3, 0.19)
+}
+
+/**
+ * Distinct ~1.05s dramatic Final Round warning SFX played at the start of the last round.
+ */
+export function playFinalRoundSound(): void {
+  // Deep dramatic heartbeat sub-pulses
+  playOsc(135, 0.34, { type: 'sine', gain: 0.34, delay: 0, endFreq: 42 })
+  playOsc(150, 0.42, { type: 'sine', gain: 0.36, delay: 0.38, endFreq: 40 })
+
+  // Rising arcade tension whoosh
+  playNoiseBurst({
+    duration: 0.48,
+    gain: 0.16,
+    delay: 0.04,
+    filterType: 'bandpass',
+    startFreq: 380,
+    endFreq: 4200,
+    q: 2.0,
+    attackRatio: 0.45,
+  })
+
+  // Unmistakable dramatic 4-hit Final Round brassy alert cadence (~1.05s total)
+  const hits: Array<{ freq: number; delay: number; dur: number; gain: number }> = [
+    { freq: 739.99, delay: 0.0, dur: 0.16, gain: 0.2 }, // F#5
+    { freq: 739.99, delay: 0.19, dur: 0.16, gain: 0.21 }, // F#5
+    { freq: 987.77, delay: 0.38, dur: 0.2, gain: 0.23 }, // B5
+    { freq: 1479.98, delay: 0.58, dur: 0.48, gain: 0.25 }, // F#6 (climax hold)
+  ]
+
+  for (const h of hits) {
+    playOsc(h.freq, h.dur, {
+      type: 'sawtooth',
+      gain: h.gain * 0.42,
+      delay: h.delay,
+      filterFreq: 3800,
+      attack: 0.004,
+    })
+    playDingHit(h.freq, h.delay, h.dur, h.gain)
+  }
+}
+
 export function playGameStartSound(): void {
   // Crisp "GAME ON" intro chord when Rating Splash appears
   playNoiseBurst({
