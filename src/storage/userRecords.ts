@@ -5,8 +5,15 @@ import {
   getFlightFromRating,
   type FlightInfo,
 } from '../game/rating'
-import type { ActiveLegState } from '../game/types'
+import {
+  CRICKET_TARGETS,
+  type ActiveLegState,
+  type CricketTarget,
+  type TurnRecord,
+} from '../game/types'
 import type { SoundPreset, SoundSlot } from '../utils/sound'
+
+export type RatingStatsMode = '80' | '100'
 
 export type SessionKind =
   | '301'
@@ -56,6 +63,13 @@ export interface SessionRecord {
   ppd?: number
   ppr?: number
   mpr?: number
+  /** Official DARTSLIVE 80% stats (frozen once 80% of leg progress is reached) */
+  dartsThrown80?: number
+  pointsScored80?: number
+  cricketMarks80?: number
+  ppd80?: number
+  ppr80?: number
+  mpr80?: number
   bullCount: number
   /** Outer Bull hits */
   sBullCount?: number
@@ -123,7 +137,27 @@ export interface LobbyPlayerSlot {
 
 const STORAGE_KEY = 'dartslive_user_records_v1'
 const LAST_PLAYERS_STORAGE_KEY = 'dartslive_last_lobby_players_v1'
+const RATING_STATS_MODE_KEY = 'dartslive_rating_stats_mode_v1'
 const ROLLING_WINDOW = 30
+
+export function loadRatingStatsMode(): RatingStatsMode {
+  if (typeof window === 'undefined') return '80'
+  try {
+    const raw = window.localStorage.getItem(RATING_STATS_MODE_KEY)
+    return raw === '100' ? '100' : '80'
+  } catch {
+    return '80'
+  }
+}
+
+export function saveRatingStatsMode(mode: RatingStatsMode): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(RATING_STATS_MODE_KEY, mode)
+  } catch {
+    // Ignore storage error
+  }
+}
 
 export function loadLastLobbyPlayers(): LobbyPlayerSlot[] | null {
   if (typeof window === 'undefined') return null
@@ -424,6 +458,90 @@ function countHitsStats(darts: DartHit[]): {
 }
 
 /**
+ * Official DARTSLIVE 80% stats for 01 Games:
+ * Accumulates rounds until remaining score drops to <= 20% of startScore
+ * (301 -> <=60, 501 -> <=100, 701 -> <=140), freezing stats for subsequent checkout rounds.
+ */
+function computeZeroOne80Stats(
+  startScore: number,
+  playerHistory: TurnRecord[],
+): { darts80: number; points80: number; ppd80: number; ppr80: number } {
+  const freezeRemaining = Math.floor(startScore * 0.2)
+  let remaining = startScore
+  let darts80 = 0
+  let points80 = 0
+
+  for (const turn of playerHistory) {
+    const scored = turn.busted ? 0 : turn.pointsDelta
+    darts80 += turn.darts.length
+    points80 += scored
+    remaining = Math.max(0, remaining - scored)
+    if (remaining <= freezeRemaining) {
+      break
+    }
+  }
+
+  const ppd80 = darts80 > 0 ? points80 / darts80 : 0
+  return { darts80, points80, ppd80, ppr80: ppd80 * 3 }
+}
+
+/**
+ * Official DARTSLIVE 80% stats for Cricket:
+ * Accumulates rounds until the player reaches 80% of closing marks (>= 17 / 21)
+ * or 80% of maxRounds, freezing stats for subsequent closing/garbage rounds.
+ */
+function computeCricket80Stats(
+  playerHistory: TurnRecord[],
+  maxRounds: number,
+): { darts80: number; marks80: number; mpr80: number } {
+  const closingMarks: Record<CricketTarget, number> = {
+    20: 0,
+    19: 0,
+    18: 0,
+    17: 0,
+    16: 0,
+    15: 0,
+    25: 0,
+  }
+  const roundThreshold = maxRounds > 0 ? Math.ceil(maxRounds * 0.8) : 0
+  let darts80 = 0
+  let marks80 = 0
+
+  for (const turn of playerHistory) {
+    darts80 += turn.darts.length
+    marks80 += turn.marksDelta
+
+    for (const d of turn.darts) {
+      if (d.ring === 'OUTER_BULL') {
+        closingMarks[25] = Math.min(3, closingMarks[25] + 1)
+      } else if (d.ring === 'INNER_BULL') {
+        closingMarks[25] = Math.min(3, closingMarks[25] + 2)
+      } else if (
+        d.ring !== 'MISS' &&
+        (CRICKET_TARGETS as readonly number[]).includes(d.number)
+      ) {
+        const key = d.number as CricketTarget
+        closingMarks[key] = Math.min(3, closingMarks[key] + d.multiplier)
+      }
+    }
+
+    const totalClosedMarks = CRICKET_TARGETS.reduce(
+      (sum, t) => sum + closingMarks[t],
+      0,
+    )
+    if (
+      totalClosedMarks >= 17 ||
+      (roundThreshold > 0 && turn.round >= roundThreshold)
+    ) {
+      break
+    }
+  }
+
+  const mpr80 = darts80 > 0 ? (marks80 / darts80) * 3 : 0
+  return { darts80, marks80, mpr80 }
+}
+
+/**
  * Extracts per-player SessionRecords from a completed 01 or Cricket leg.
  */
 export function buildRecordsFromCompletedLeg(
@@ -450,6 +568,10 @@ export function buildRecordsFromCompletedLeg(
 
         const ppd =
           player.dartsThrown > 0 ? player.pointsScored / player.dartsThrown : 0
+        const { darts80, points80, ppd80, ppr80 } = computeZeroOne80Stats(
+          leg.startScore,
+          playerHistory,
+        )
         return {
           id: makeId('rec'),
           dateKey,
@@ -462,6 +584,10 @@ export function buildRecordsFromCompletedLeg(
           cricketMarks: 0,
           ppd,
           ppr: ppd * 3,
+          dartsThrown80: darts80 > 0 ? darts80 : player.dartsThrown,
+          pointsScored80: darts80 > 0 ? points80 : player.pointsScored,
+          ppd80: darts80 > 0 ? ppd80 : ppd,
+          ppr80: darts80 > 0 ? ppr80 : ppd * 3,
           sBullCount,
           dBullCount,
           bullCount,
@@ -549,6 +675,10 @@ export function buildRecordsFromCompletedLeg(
 
       const mpr =
         player.dartsThrown > 0 ? (player.totalMarks / player.dartsThrown) * 3 : 0
+      const { darts80, marks80, mpr80 } = computeCricket80Stats(
+        playerHistory,
+        leg.maxRounds,
+      )
       return {
         id: makeId('rec'),
         dateKey,
@@ -560,6 +690,9 @@ export function buildRecordsFromCompletedLeg(
         pointsScored: player.score,
         cricketMarks: player.totalMarks,
         mpr,
+        dartsThrown80: darts80 > 0 ? darts80 : player.dartsThrown,
+        cricketMarks80: darts80 > 0 ? marks80 : player.totalMarks,
+        mpr80: darts80 > 0 ? mpr80 : mpr,
         sBullCount,
         dBullCount,
         bullCount,
@@ -684,6 +817,7 @@ export function appendCompletedLegRecords(
 export function computeUserLiveRating(
   records: SessionRecord[],
   userName: string | null,
+  statsMode: RatingStatsMode = '80',
 ): UserLiveRatingStats {
   const filtered = (
     userName
@@ -709,12 +843,28 @@ export function computeUserLiveRating(
     .filter((r) => r.kind === 'count_up')
     .slice(0, ROLLING_WINDOW)
 
-  const zDarts = recent01.reduce((s, r) => s + r.dartsThrown, 0)
-  const zPts = recent01.reduce((s, r) => s + r.pointsScored, 0)
+  const use80 = statsMode === '80'
+
+  const zDarts = recent01.reduce(
+    (s, r) => s + (use80 ? (r.dartsThrown80 ?? r.dartsThrown) : r.dartsThrown),
+    0,
+  )
+  const zPts = recent01.reduce(
+    (s, r) =>
+      s + (use80 ? (r.pointsScored80 ?? r.pointsScored) : r.pointsScored),
+    0,
+  )
   const zeroOnePPR = zDarts > 0 ? (zPts / zDarts) * 3 : null
 
-  const cDarts = recentCricket.reduce((s, r) => s + r.dartsThrown, 0)
-  const cMarks = recentCricket.reduce((s, r) => s + r.cricketMarks, 0)
+  const cDarts = recentCricket.reduce(
+    (s, r) => s + (use80 ? (r.dartsThrown80 ?? r.dartsThrown) : r.dartsThrown),
+    0,
+  )
+  const cMarks = recentCricket.reduce(
+    (s, r) =>
+      s + (use80 ? (r.cricketMarks80 ?? r.cricketMarks) : r.cricketMarks),
+    0,
+  )
   const cricketMPR = cDarts > 0 ? (cMarks / cDarts) * 3 : null
 
   const countUpAvg =
@@ -753,7 +903,9 @@ export function computeUserLiveRating(
 export function buildDailySummaries(
   records: SessionRecord[],
   userName: string | null,
+  statsMode: RatingStatsMode = '80',
 ): DailySummary[] {
+  const use80 = statsMode === '80'
   const filtered = userName
     ? records.filter((r) => r.userName.toLowerCase() === userName.toLowerCase())
     : records
@@ -826,11 +978,19 @@ export function buildDailySummaries(
         totalGames += 1
         if (s.won) wins += 1
         if (s.kind === 'cricket') {
-          cricketDarts += s.dartsThrown
-          cricketMarks += s.cricketMarks
+          cricketDarts += use80
+            ? (s.dartsThrown80 ?? s.dartsThrown)
+            : s.dartsThrown
+          cricketMarks += use80
+            ? (s.cricketMarks80 ?? s.cricketMarks)
+            : s.cricketMarks
         } else {
-          zeroOneDarts += s.dartsThrown
-          zeroOnePoints += s.pointsScored
+          zeroOneDarts += use80
+            ? (s.dartsThrown80 ?? s.dartsThrown)
+            : s.dartsThrown
+          zeroOnePoints += use80
+            ? (s.pointsScored80 ?? s.pointsScored)
+            : s.pointsScored
         }
       }
     }

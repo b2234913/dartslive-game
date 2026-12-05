@@ -24,6 +24,7 @@ import {
   toLocalDateKey,
   type CricketMarkCountKey,
   type DailySummary,
+  type RatingStatsMode,
   type SessionKind,
   type UserRecordsStore,
 } from '../storage/userRecords'
@@ -35,6 +36,8 @@ import { UserProfilePersonalizationCard } from './UserProfilePersonalizationCard
 interface DailyRecordsViewProps {
   store: UserRecordsStore
   selectedUser: string
+  ratingStatsMode: RatingStatsMode
+  onChangeRatingStatsMode: (mode: RatingStatsMode) => void
   onSelectUser: (name: string) => void
   onAddUser: (name: string) => void
   onRenameUser: (userId: string, newName: string) => void
@@ -176,6 +179,8 @@ function buildMonthCalendarCells(
 export function DailyRecordsView({
   store,
   selectedUser,
+  ratingStatsMode,
+  onChangeRatingStatsMode,
   onSelectUser,
   onAddUser,
   onRenameUser,
@@ -210,13 +215,13 @@ export function DailyRecordsView({
   )
 
   const liveStats = useMemo(
-    () => computeUserLiveRating(store.records, filterUser),
-    [store.records, filterUser],
+    () => computeUserLiveRating(store.records, filterUser, ratingStatsMode),
+    [store.records, filterUser, ratingStatsMode],
   )
 
   const summaries = useMemo(
-    () => buildDailySummaries(store.records, filterUser),
-    [store.records, filterUser],
+    () => buildDailySummaries(store.records, filterUser, ratingStatsMode),
+    [store.records, filterUser, ratingStatsMode],
   )
 
   const summaryByDate = useMemo(
@@ -529,14 +534,50 @@ export function DailyRecordsView({
 
       {/* DARTSLIVE Live Rating Hero Card (Modeled after official Dashboard) */}
       <section className="rounded-2xl border border-slate-800 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 p-6 flex flex-col items-center text-center shadow-xl">
-        <div className="text-xs font-bold tracking-widest uppercase text-slate-400 mb-3">
-          {liveStats.userName} • LIVE DARTSLIVE RATING（近 30 局即時評分）
+        <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-3 mb-4">
+          <div className="text-xs font-bold tracking-widest uppercase text-slate-400">
+            {liveStats.userName} • LIVE DARTSLIVE RATING（近 30 局即時評分）
+          </div>
+
+          {/* 80% vs 100% Stats Mode Switcher */}
+          <div className="inline-flex rounded-xl bg-slate-950 p-1 border border-slate-800">
+            <button
+              type="button"
+              onClick={() => onChangeRatingStatsMode('80')}
+              className={`rounded-lg px-3 py-1 text-xs font-black transition ${
+                ratingStatsMode === '80'
+                  ? 'bg-cyan-500 text-slate-950 shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+              title="DARTSLIVE 官方 80% 統計：01 減至剩餘 20% 以內凍結、Cricket 達 80% 進度即凍結"
+            >
+              80% 統計 (官方標準)
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeRatingStatsMode('100')}
+              className={`rounded-lg px-3 py-1 text-xs font-black transition ${
+                ratingStatsMode === '100'
+                  ? 'bg-amber-400 text-slate-950 shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+              title="100% 全程統計：包含結鏢與收尾回合的每一鏢皆計入 Rating"
+            >
+              100% 全程統計
+            </button>
+          </div>
         </div>
 
         <RatingGauge rating={liveStats.rating} size="lg" />
 
+        <div className="mt-2.5 text-[11px] text-slate-400">
+          {ratingStatsMode === '80'
+            ? '目前套用 80% Stats：01 剩餘分數 ≤20% 後凍結計分、Cricket 達 80% 關門後凍結，避免結鏢拖累 Rating'
+            : '目前套用 100% Stats：完整計算每場對局從開局到結鏢收尾的所有鏢數'}
+        </div>
+
         {/* 3 Official DARTSLIVE Stat Columns */}
-        <div className="mt-7 grid grid-cols-3 gap-4 sm:gap-10 w-full max-w-xl pt-5 border-t border-slate-800/80">
+        <div className="mt-6 grid grid-cols-3 gap-4 sm:gap-10 w-full max-w-xl pt-5 border-t border-slate-800/80">
           <div>
             <div className="text-xs sm:text-sm font-black tracking-wider text-red-500">
               01 GAMES
@@ -547,7 +588,7 @@ export function DailyRecordsView({
                 : '-.--'}
             </div>
             <div className="text-[11px] text-slate-500">
-              近 {liveStats.zeroOneGamesCount} 局 PPR
+              近 {liveStats.zeroOneGamesCount} 局 PPR ({ratingStatsMode}%)
             </div>
           </div>
 
@@ -561,7 +602,7 @@ export function DailyRecordsView({
                 : '-.--'}
             </div>
             <div className="text-[11px] text-slate-500">
-              近 {liveStats.cricketGamesCount} 局 MPR
+              近 {liveStats.cricketGamesCount} 局 MPR ({ratingStatsMode}%)
             </div>
           </div>
 
@@ -838,7 +879,12 @@ export function DailyRecordsView({
                               s.kind === 'cricket_count_up') &&
                               s.mpr !== undefined && (
                                 <span className="text-sky-300">
-                                  MPR {s.mpr.toFixed(2)}
+                                  MPR{' '}
+                                  {(s.kind === 'cricket' &&
+                                  ratingStatsMode === '80'
+                                    ? (s.mpr80 ?? s.mpr)
+                                    : s.mpr
+                                  ).toFixed(2)}
                                   {s.kind === 'cricket_count_up'
                                     ? ` (${s.pointsScored}pt)`
                                     : ''}
@@ -862,7 +908,12 @@ export function DailyRecordsView({
                               s.kind === 'practice') &&
                               s.ppr !== undefined && (
                                 <span className="text-red-300">
-                                  PPR {s.ppr.toFixed(1)}
+                                  PPR{' '}
+                                  {(s.kind !== 'practice' &&
+                                  ratingStatsMode === '80'
+                                    ? (s.ppr80 ?? s.ppr)
+                                    : s.ppr
+                                  ).toFixed(1)}
                                 </span>
                               )}
                             <button

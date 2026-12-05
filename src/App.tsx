@@ -78,14 +78,17 @@ import {
   deleteUserProfile,
   ensureUserInStore,
   findUserProfileByName,
+  loadRatingStatsMode,
   loadRecordsStore,
   recordPracticeRound,
   renameUserProfile,
+  saveRatingStatsMode,
   saveRecordsStore,
   setUserCustomSoundClip,
   trySaveRecordsStore,
   updateUserAvatar,
   updateUserSoundPreset,
+  type RatingStatsMode,
   type UserRecordsStore,
 } from './storage/userRecords'
 import {
@@ -241,6 +244,18 @@ export default function App() {
   const [selectedUser, setSelectedUser] = useState<string>(
     () => loadRecordsStore().users[0]?.name ?? '__ALL__',
   )
+  const [ratingStatsMode, setRatingStatsMode] = useState<RatingStatsMode>(() =>
+    loadRatingStatsMode(),
+  )
+  const ratingStatsModeRef = useRef(ratingStatsMode)
+  useEffect(() => {
+    ratingStatsModeRef.current = ratingStatsMode
+  }, [ratingStatsMode])
+
+  const handleChangeRatingStatsMode = useCallback((mode: RatingStatsMode) => {
+    setRatingStatsMode(mode)
+    saveRatingStatsMode(mode)
+  }, [])
 
   const recordsStoreRef = useRef(recordsStore)
   useEffect(() => {
@@ -349,7 +364,7 @@ export default function App() {
         const tracked = nextMatch.config.playerTracked?.[idx] !== false
         const profile = tracked ? findUserProfileByName(users, name) : undefined
         const base = tracked
-          ? computeUserLiveRating(records, name)
+          ? computeUserLiveRating(records, name, ratingStatsModeRef.current)
           : {
               userName: name,
               rating: null,
@@ -1717,6 +1732,8 @@ export default function App() {
           <DailyRecordsView
             store={recordsStore}
             selectedUser={selectedUser}
+            ratingStatsMode={ratingStatsMode}
+            onChangeRatingStatsMode={handleChangeRatingStatsMode}
             onSelectUser={setSelectedUser}
             onAddUser={(name) =>
               updateRecordsStore((prev) => addUserProfile(prev, name))
