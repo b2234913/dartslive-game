@@ -286,3 +286,20 @@
   transform-origin: center;
   animation: brick-shard-fly 680ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
 }
+
+@keyframes brick-wall-rise {
+  0% {
+    transform: translateY(var(--rise-y, 45.5px));
+  }
+  84% {
+    transform: translateY(-4px);
+  }
+  100% {
+    transform: translateY(0px);
+  }
+}
+
+.animate-brick-rise {
+  animation: brick-wall-rise 560ms cubic-bezier(0.22, 1, 0.36, 1)
+    var(--rise-delay, 320ms) both;
+}

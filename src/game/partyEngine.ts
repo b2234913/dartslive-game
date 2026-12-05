@@ -18,9 +18,11 @@ export const PIRATE_MAX_HP = 300
 const BRICK_ROWS = 9
 const BRICK_COLS = 6
 const BRICK_W = 66
-const BRICK_H = 45.5
+export const WALL_BRICK_HEIGHT = 45.5
+const BRICK_H = WALL_BRICK_HEIGHT
 const WALL_LEFT = 52
 const WALL_TOP = 44
+const BRICK_GAP = 2.5
 
 export function getPartyModeTitle(mode: PartyMode): string {
   switch (mode) {
@@ -81,122 +83,231 @@ export function rollPirateZones(rng: () => number = Math.random): {
 }
 
 /**
+ * Builds a single horizontal layer of bricks at visual `row` (0 = D20 top .. BRICK_ROWS - 1 = bottom).
+ * `worldRowIdx` determines running-bond parity (even vs staggered odd) and guarantees globally unique IDs
+ * as new layers grow upward from the stone platform.
+ */
+function createBrickRow(
+  row: number,
+  worldRowIdx: number,
+  options: { steelGirder?: boolean; bombCol?: number | null } = {},
+): BrickCell[] {
+  const rowBricks: BrickCell[] = []
+  const y = WALL_TOP + row * BRICK_H + BRICK_H / 2
+  const h = BRICK_H - BRICK_GAP
+  const isFoundation = row === BRICK_ROWS - 1
+  const isStaggered = worldRowIdx % 2 === 1
+
+  if (!isStaggered && options.steelGirder) {
+    const girderSpan = 3
+    const girderW = BRICK_W * girderSpan - BRICK_GAP
+    rowBricks.push({
+      id: `b_w${worldRowIdx}_0`,
+      row,
+      col: 0,
+      x: WALL_LEFT + (BRICK_W * girderSpan) / 2,
+      y,
+      w: girderW,
+      h,
+      tier: 0,
+      kind: 'steel',
+      isFoundation,
+      status: 'intact',
+    })
+    for (let col = girderSpan; col < BRICK_COLS; col++) {
+      rowBricks.push({
+        id: `b_w${worldRowIdx}_${col}`,
+        row,
+        col,
+        x: WALL_LEFT + col * BRICK_W + BRICK_W / 2,
+        y,
+        w: BRICK_W - BRICK_GAP,
+        h,
+        tier: (worldRowIdx * 3 + col) % 4,
+        kind: 'brick',
+        isFoundation,
+        status: 'intact',
+      })
+    }
+    return rowBricks
+  }
+
+  if (!isStaggered) {
+    for (let col = 0; col < BRICK_COLS; col++) {
+      const isBomb = options.bombCol === col
+      rowBricks.push({
+        id: `b_w${worldRowIdx}_${col}`,
+        row,
+        col,
+        x: WALL_LEFT + col * BRICK_W + BRICK_W / 2,
+        y,
+        w: BRICK_W - BRICK_GAP,
+        h,
+        tier: (worldRowIdx * 3 + col) % 4,
+        kind: isBomb ? 'bomb' : 'brick',
+        isFoundation,
+        status: 'intact',
+      })
+    }
+    return rowBricks
+  }
+
+  // Running-bond odd row: left half-brick, 5 full bricks, right half-brick -> flush vertical castle edges!
+  const halfW = BRICK_W / 2
+  rowBricks.push({
+    id: `b_w${worldRowIdx}_0`,
+    row,
+    col: 0,
+    x: WALL_LEFT + halfW / 2,
+    y,
+    w: halfW - BRICK_GAP,
+    h,
+    tier: (worldRowIdx * 2) % 4,
+    kind: 'brick',
+    isFoundation,
+    status: 'intact',
+  })
+  for (let c = 0; c < BRICK_COLS - 1; c++) {
+    const col = c + 1
+    rowBricks.push({
+      id: `b_w${worldRowIdx}_${col}`,
+      row,
+      col,
+      x: WALL_LEFT + halfW + c * BRICK_W + BRICK_W / 2,
+      y,
+      w: BRICK_W - BRICK_GAP,
+      h,
+      tier: (worldRowIdx * 2 + col) % 4,
+      kind: 'brick',
+      isFoundation,
+      status: 'intact',
+    })
+  }
+  rowBricks.push({
+    id: `b_w${worldRowIdx}_${BRICK_COLS}`,
+    row,
+    col: BRICK_COLS,
+    x: WALL_LEFT + BRICK_COLS * BRICK_W - halfW / 2,
+    y,
+    w: halfW - BRICK_GAP,
+    h,
+    tier: (worldRowIdx * 2 + BRICK_COLS) % 4,
+    kind: 'brick',
+    isFoundation,
+    status: 'intact',
+  })
+  return rowBricks
+}
+
+/**
  * Generates a freestanding rectangular running-bond castle brick wall (9 rows,
  * flush vertical edges) covering 100% of the circular dartboard (x: 52..448, y: 44..453.5),
  * complete with a riveted steel girder beam and an explosive skull bomb brick.
  */
-export function createBrickWall(): BrickCell[] {
+export function createBrickWall(worldRowOffset = 0): BrickCell[] {
   const bricks: BrickCell[] = []
-  const gap = 2.5
+  const steelRow = (2 + worldRowOffset) % 2 === 0 ? 2 : 3
+  const bombRow = (4 + worldRowOffset) % 2 === 0 ? 4 : 5
 
   for (let row = 0; row < BRICK_ROWS; row++) {
-    const y = WALL_TOP + row * BRICK_H + BRICK_H / 2
-    const h = BRICK_H - gap
-    const isFoundation = row === BRICK_ROWS - 1
-    const isStaggered = row % 2 === 1
+    const worldRowIdx = row + worldRowOffset
+    bricks.push(
+      ...createBrickRow(row, worldRowIdx, {
+        steelGirder: row === steelRow,
+        bombCol: row === bombRow ? 1 : null,
+      }),
+    )
+  }
+  return bricks
+}
 
-    // Row 2 features a wide riveted steel girder spanning the left 3 columns (cols 0..2)
-    if (row === 2) {
-      const girderSpan = 3
-      const girderW = BRICK_W * girderSpan - gap
-      bricks.push({
-        id: `b_${row}_0`,
-        row,
-        col: 0,
-        x: WALL_LEFT + (BRICK_W * girderSpan) / 2,
-        y,
-        w: girderW,
-        h,
-        tier: 0,
-        kind: 'steel',
-        isFoundation: false,
-        status: 'intact',
-      })
-      for (let col = girderSpan; col < BRICK_COLS; col++) {
-        bricks.push({
-          id: `b_${row}_${col}`,
-          row,
-          col,
-          x: WALL_LEFT + col * BRICK_W + BRICK_W / 2,
-          y,
-          w: BRICK_W - gap,
-          h,
-          tier: (row * 3 + col) % 4,
-          kind: 'brick',
-          isFoundation: false,
-          status: 'intact',
-        })
-      }
-      continue
-    }
+/**
+ * Replenishes the brick wall from the bottom platform upward whenever the top
+ * horizontal height of intact bricks drops below D20 (row 0):
+ * - Lifts all surviving intact bricks upward by `riseRows` layers until the
+ *   highest brick reaches row 0 (D20 height).
+ * - Grows `riseRows` brand-new interlocking running-bond brick layers from the
+ *   bottom platform underneath.
+ * - Preserves transient smashed/collapsed bricks from the current dart at their
+ *   pre-rise coordinates so shatter & fall animations render cleanly.
+ */
+export function replenishWallToD20(
+  bricks: BrickCell[],
+  wallRiseCount: number,
+): {
+  bricks: BrickCell[]
+  riseRows: number
+  spawnedIds: string[]
+  nextRiseCount: number
+  wallCleared: boolean
+} {
+  const intact = bricks.filter((b) => b.status === 'intact')
+  const transientDead = bricks.filter((b) => b.status !== 'intact')
 
-    if (!isStaggered) {
-      for (let col = 0; col < BRICK_COLS; col++) {
-        // Place the explosive skull bomb brick in the middle-left wall (row 4, col 1)
-        const isBomb = row === 4 && col === 1
-        bricks.push({
-          id: `b_${row}_${col}`,
-          row,
-          col,
-          x: WALL_LEFT + col * BRICK_W + BRICK_W / 2,
-          y,
-          w: BRICK_W - gap,
-          h,
-          tier: (row * 3 + col) % 4,
-          kind: isBomb ? 'bomb' : 'brick',
-          isFoundation,
-          status: 'intact',
-        })
-      }
-    } else {
-      // Running-bond odd row: left half-brick, 5 full bricks, right half-brick -> clean castle edges!
-      const halfW = BRICK_W / 2
-      bricks.push({
-        id: `b_${row}_0`,
-        row,
-        col: 0,
-        x: WALL_LEFT + halfW / 2,
-        y,
-        w: halfW - gap,
-        h,
-        tier: (row * 2) % 4,
-        kind: 'brick',
-        isFoundation,
-        status: 'intact',
-      })
-      for (let c = 0; c < BRICK_COLS - 1; c++) {
-        const col = c + 1
-        bricks.push({
-          id: `b_${row}_${col}`,
-          row,
-          col,
-          x: WALL_LEFT + halfW + c * BRICK_W + BRICK_W / 2,
-          y,
-          w: BRICK_W - gap,
-          h,
-          tier: (row * 2 + col) % 4,
-          kind: 'brick',
-          isFoundation,
-          status: 'intact',
-        })
-      }
-      bricks.push({
-        id: `b_${row}_${BRICK_COLS}`,
-        row,
-        col: BRICK_COLS,
-        x: WALL_LEFT + BRICK_COLS * BRICK_W - halfW / 2,
-        y,
-        w: halfW - gap,
-        h,
-        tier: (row * 2 + BRICK_COLS) % 4,
-        kind: 'brick',
-        isFoundation,
-        status: 'intact',
-      })
+  // Case 1: Entire wall demolished -> grow all 9 layers from the bottom up to D20!
+  if (intact.length === 0) {
+    const riseRows = BRICK_ROWS
+    const nextRiseCount = wallRiseCount + riseRows
+    const freshWall = createBrickWall(nextRiseCount)
+    return {
+      bricks: [...transientDead, ...freshWall],
+      riseRows,
+      spawnedIds: freshWall.map((b) => b.id),
+      nextRiseCount,
+      wallCleared: true,
     }
   }
 
-  return bricks
+  // Case 2: Check top horizontal height (row 0 covers D20). If still at D20, no growth needed!
+  const minIntactRow = intact.reduce((m, b) => Math.min(m, b.row), BRICK_ROWS)
+  if (minIntactRow <= 0) {
+    return {
+      bricks,
+      riseRows: 0,
+      spawnedIds: [],
+      nextRiseCount: wallRiseCount,
+      wallCleared: false,
+    }
+  }
+
+  // Case 3: Top height dropped below D20 -> lift surviving bricks up & grow `riseRows` new layers from bottom!
+  const riseRows = minIntactRow
+  const nextRiseCount = wallRiseCount + riseRows
+
+  const liftedIntact: BrickCell[] = intact.map((b) => {
+    const newRow = b.row - riseRows
+    return {
+      ...b,
+      row: newRow,
+      y: WALL_TOP + newRow * BRICK_H + BRICK_H / 2,
+      isFoundation: false,
+    }
+  })
+
+  const hasBomb = liftedIntact.some((b) => b.kind === 'bomb')
+  let spawnedBomb = false
+  const newRows: BrickCell[] = []
+
+  for (let row = BRICK_ROWS - riseRows; row < BRICK_ROWS; row++) {
+    const worldRowIdx = row + nextRiseCount
+    const isEvenWorldRow = worldRowIdx % 2 === 0
+    // If no bomb brick remains on the wall and at least 2 layers are growing, embed a new skull bomb brick!
+    const shouldPlaceBomb =
+      !hasBomb && !spawnedBomb && riseRows >= 2 && isEvenWorldRow
+    if (shouldPlaceBomb) {
+      spawnedBomb = true
+    }
+    const bombCol = shouldPlaceBomb ? (worldRowIdx % 4 === 0 ? 1 : 4) : null
+    newRows.push(...createBrickRow(row, worldRowIdx, { bombCol }))
+  }
+
+  return {
+    bricks: [...transientDead, ...liftedIntact, ...newRows],
+    riseRows,
+    spawnedIds: newRows.map((b) => b.id),
+    nextRiseCount,
+    wallCleared: false,
+  }
 }
 
 /**
@@ -388,6 +499,9 @@ export function createPartyState(options: CreatePartyOptions): PartyState {
     lastCollapsedBrickIds: [],
     lastImpactPoint: null,
     wallsCleared: 0,
+    wallRiseCount: 0,
+    lastWallRiseRows: 0,
+    lastSpawnedBrickIds: [],
     triggeredWallBomb: false,
     territories,
     lastClaimedTerritory: null,
@@ -482,11 +596,17 @@ export function applyPartyDart(
   let loserIndex: number | null = null
 
   let pirateLastHitNumber: number | null = null
-  let bricks = state.bricks.map((b) => ({ ...b }))
+  // Prune previously animated dead bricks before evaluating the new dart
+  let bricks = state.bricks
+    .filter((b) => b.status === 'intact')
+    .map((b) => ({ ...b }))
   let lastSmashedBrickIds: string[] = []
   let lastCollapsedBrickIds: string[] = []
   let lastImpactPoint: { x: number; y: number; radius: number } | null = null
   let wallsCleared = state.wallsCleared
+  let wallRiseCount = state.wallRiseCount ?? 0
+  let lastWallRiseRows = 0
+  let lastSpawnedBrickIds: string[] = []
   let triggeredWallBomb = false
 
   const territories: Record<number, TerritoryCell> = {}
@@ -685,15 +805,21 @@ export function applyPartyDart(
         lastActionBanner = '💨 射進已空洞區域，未擊中磚塊'
       }
 
-      // 3. Check if entire wall is demolished -> award +500 Wall Clear Bonus & rebuild fresh wall!
-      const remainingIntact = bricks.filter((b) => b.status === 'intact').length
-      if (remainingIntact === 0) {
+      // 3. Replenish brick layers from bottom platform upward whenever top height drops below D20 (row 0)!
+      const replenish = replenishWallToD20(bricks, wallRiseCount)
+      bricks = replenish.bricks
+      wallRiseCount = replenish.nextRiseCount
+      lastWallRiseRows = replenish.riseRows
+      lastSpawnedBrickIds = replenish.spawnedIds
+
+      if (replenish.wallCleared) {
         wallsCleared += 1
         deltaPoints += 500
         active.score += 500
-        bricks = createBrickWall()
         triggeredSmash = true
-        lastActionBanner = `🏆 整面城堡磚牆完全瓦解！清空獎勵 +500 分，新磚牆登場！`
+        lastActionBanner = `🏆 整面城堡磚牆完全瓦解！清空獎勵 +500 分，新磚牆由底部升起至 D20！`
+      } else if (replenish.riseRows > 0 && lastActionBanner) {
+        lastActionBanner = `${lastActionBanner}｜⬆️ 底部補長 ${replenish.riseRows} 層至 D20！`
       }
     }
   }
@@ -839,6 +965,9 @@ export function applyPartyDart(
       lastCollapsedBrickIds,
       lastImpactPoint,
       wallsCleared,
+      wallRiseCount,
+      lastWallRiseRows,
+      lastSpawnedBrickIds,
       triggeredWallBomb,
       territories,
       lastClaimedTerritory,
@@ -919,6 +1048,8 @@ export function advancePartyTurn(
     lastSmashedBrickIds: [],
     lastCollapsedBrickIds: [],
     lastImpactPoint: null,
+    lastWallRiseRows: 0,
+    lastSpawnedBrickIds: [],
     triggeredWallBomb: false,
     lastClaimedTerritory: null,
   }

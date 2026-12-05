@@ -220,6 +220,12 @@ export interface PartyState {
   lastImpactPoint: { x: number; y: number; radius: number } | null
   /** How many full walls have been cleared so far */
   wallsCleared: number
+  /** Cumulative number of brick layers grown up from the bottom platform */
+  wallRiseCount?: number
+  /** Number of layers grown up from the bottom on the last dart (0 if top still reached D20) */
+  lastWallRiseRows?: number
+  /** IDs of newly spawned bottom bricks from the last dart's upward replenishment */
+  lastSpawnedBrickIds?: string[]
   /** True when the last dart detonated a Wall Breaker bomb brick */
   triggeredWallBomb?: boolean
 

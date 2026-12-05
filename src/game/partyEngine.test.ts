@@ -5,6 +5,7 @@ import {
   applyPartyDart,
   createPartyState,
   PIRATE_MAX_HP,
+  replenishWallToD20,
   simulateWallCollapse,
 } from './partyEngine'
 
@@ -107,6 +108,56 @@ describe('Party Game Engine', () => {
     state = applyPartyDart(state, T19).state
     state = applyPartyDart(state, T17).state
     expect(state.players[0].score).toBeGreaterThan(scoreAfterT3)
+  })
+
+  it('Wall Breaker replenishes layers from the bottom upward whenever top height drops below D20', () => {
+    const state = createPartyState({
+      partyMode: 'brick_breaker',
+      players: ['Alice'],
+    })
+
+    // If at least one brick remains in row 0 (D20 height), do NOT replenish yet
+    const partialTop = state.bricks.map((b) =>
+      b.row === 0 && b.col > 0 ? { ...b, status: 'smashed' as const } : b,
+    )
+    const noRise = replenishWallToD20(partialTop, 0)
+    expect(noRise.riseRows).toBe(0)
+    expect(noRise.spawnedIds).toHaveLength(0)
+
+    // Remove row 0 completely (odd shift: riseRows = 1) -> lifts surviving wall up 1 row & grows 1 interlocking bottom row
+    const missingRow0 = state.bricks.map((b) =>
+      b.row === 0 ? { ...b, status: 'smashed' as const } : b,
+    )
+    const rise1 = replenishWallToD20(missingRow0, 0)
+    expect(rise1.riseRows).toBe(1)
+    expect(rise1.nextRiseCount).toBe(1)
+    expect(rise1.spawnedIds.length).toBeGreaterThan(0)
+    const intactAfterRise1 = rise1.bricks.filter((b) => b.status === 'intact')
+    expect(Math.min(...intactAfterRise1.map((b) => b.row))).toBe(0) // back at D20 height!
+    expect(simulateWallCollapse(intactAfterRise1).collapsedIds).toHaveLength(0) // 100% stable interlocking masonry!
+
+    // Remove top 3 rows (rows 0, 1, 2) -> lifts surviving wall up 3 rows & grows 3 layers from bottom up to D20
+    const missingTop3 = intactAfterRise1.map((b) =>
+      b.row <= 2 ? { ...b, status: 'collapsed' as const } : b,
+    )
+    const rise3 = replenishWallToD20(missingTop3, rise1.nextRiseCount)
+    expect(rise3.riseRows).toBe(3)
+    expect(rise3.nextRiseCount).toBe(4)
+    const intactAfterRise3 = rise3.bricks.filter((b) => b.status === 'intact')
+    expect(Math.min(...intactAfterRise3.map((b) => b.row))).toBe(0)
+    expect(simulateWallCollapse(intactAfterRise3).collapsedIds).toHaveLength(0)
+
+    // Demolishing the entire wall grows all 9 rows back up to D20 with wallCleared = true
+    const emptyWall = state.bricks.map((b) => ({
+      ...b,
+      status: 'collapsed' as const,
+    }))
+    const fullRegrow = replenishWallToD20(emptyWall, 4)
+    expect(fullRegrow.wallCleared).toBe(true)
+    expect(fullRegrow.riseRows).toBe(9)
+    const intactFull = fullRegrow.bricks.filter((b) => b.status === 'intact')
+    expect(Math.min(...intactFull.map((b) => b.row))).toBe(0)
+    expect(simulateWallCollapse(intactFull).collapsedIds).toHaveLength(0)
   })
 
   it('Territory War claims, defends, and steals opponent tiles by multiplier', () => {

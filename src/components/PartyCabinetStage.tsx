@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import { Bomb, Flame, Heart, Swords, Zap } from 'lucide-react'
 import { BOARD_NUMBERS_CLOCKWISE } from '../board/dartsliveProtocol'
-import { PIRATE_MAX_HP } from '../game/partyEngine'
+import { PIRATE_MAX_HP, WALL_BRICK_HEIGHT } from '../game/partyEngine'
 import type { PartyState } from '../game/types'
 
 const CX = 250
@@ -315,8 +315,10 @@ const BRICK_TERRACOTTA_SHADES: Array<{
 
 function BrickBreakerStage({ state }: { state: PartyState }) {
   const intactCount = state.bricks.filter((b) => b.status === 'intact').length
-  const totalBricks = state.bricks.length
-  const animKey = `${state.round}-${state.currentPlayerIndex}-${state.turnDarts.length}-${state.wallsCleared}`
+  const wallRiseCount = state.wallRiseCount ?? 0
+  const lastWallRiseRows = state.lastWallRiseRows ?? 0
+  const risePx = lastWallRiseRows * WALL_BRICK_HEIGHT
+  const animKey = `${state.round}-${state.currentPlayerIndex}-${state.turnDarts.length}-${state.wallsCleared}-${wallRiseCount}`
 
   const smashedBricks = state.bricks.filter((b) =>
     state.lastSmashedBrickIds.includes(b.id),
@@ -338,12 +340,16 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
       {/* Top Status Strip */}
       <div className="flex flex-wrap items-center justify-center gap-2 mb-1.5">
         <span className="rounded-xl border border-orange-400/50 bg-orange-500/15 px-3.5 py-1 text-xs sm:text-sm font-black font-mono text-orange-200">
-          剩餘磚塊 <strong className="text-white">{intactCount}</strong> /{' '}
-          {totalBricks}
+          現存磚塊 <strong className="text-white">{intactCount}</strong> 塊
         </span>
+        {wallRiseCount > 0 && (
+          <span className="rounded-xl border border-cyan-400/45 bg-cyan-500/15 px-3 py-1 text-xs sm:text-sm font-black font-mono text-cyan-200">
+            ⬆️ 已補長 <strong className="text-white">{wallRiseCount}</strong> 層
+          </span>
+        )}
         <span className="inline-flex items-center gap-1 rounded-xl border border-amber-400/45 bg-amber-500/15 px-3 py-1 text-xs sm:text-sm font-bold text-amber-200">
           <Zap className="h-3.5 w-3.5 text-amber-300" />
-          打斷下方或引爆 💀 爆彈讓上層連鎖垮塌（垮落 +150/磚！）
+          低於 D20 會由底自動補長｜引爆 💀 爆彈享連鎖垮塌 +150/磚！
         </span>
       </div>
 
@@ -371,6 +377,9 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
             </linearGradient>
             <clipPath id="wall-stage-frame">
               <rect x="10" y="10" width="480" height="480" rx="26" />
+            </clipPath>
+            <clipPath id="wall-above-floor">
+              <rect x="10" y="10" width="480" height="444" rx="22" />
             </clipPath>
           </defs>
 
@@ -424,63 +433,122 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
             strokeWidth="2.5"
           />
 
-          {/* LAYER 1: Freestanding Rectangular Castle Brick Wall (UNCLIPPED — full bricks!) */}
-          <g>
-            {state.bricks.map((b) => {
-              if (b.status !== 'intact') return null
-              const bx = b.x - b.w / 2
-              const by = b.y - b.h / 2
+          {/* LAYER 1: Freestanding Rectangular Castle Brick Wall (clipped cleanly at stone platform y=454 so new rows emerge from below!) */}
+          <g clipPath="url(#wall-above-floor)">
+            <g
+              key={lastWallRiseRows > 0 ? `rise-${animKey}` : 'steady-wall'}
+              className={lastWallRiseRows > 0 ? 'animate-brick-rise' : ''}
+              style={
+                lastWallRiseRows > 0
+                  ? ({
+                      '--rise-y': `${risePx}px`,
+                      '--rise-delay': `${collapsedBricks.length > 0 ? 340 : 200}ms`,
+                    } as CSSProperties)
+                  : undefined
+              }
+            >
+              {state.bricks.map((b) => {
+                if (b.status !== 'intact') return null
+                const bx = b.x - b.w / 2
+                const by = b.y - b.h / 2
 
-              // Steel Girder Block
-              if (b.kind === 'steel') {
-                return (
-                  <g key={b.id}>
-                    <rect
-                      x={bx}
-                      y={by}
-                      width={b.w}
-                      height={b.h}
-                      rx={4}
-                      fill="url(#steel-girder-grad)"
-                      stroke="#0f172a"
-                      strokeWidth="2"
-                    />
-                    <rect
-                      x={bx + 4}
-                      y={by + 5}
-                      width={b.w - 8}
-                      height={b.h - 10}
-                      rx={2}
-                      fill="none"
-                      stroke="#cbd5e1"
-                      strokeOpacity="0.45"
-                      strokeWidth="1.4"
-                    />
-                    {/* Truss diagonal ribs */}
-                    <path
-                      d={`M ${bx + 14} ${by + 8} L ${bx + 54} ${by + b.h - 8} M ${bx + 54} ${by + 8} L ${bx + 94} ${by + b.h - 8} M ${bx + 94} ${by + 8} L ${bx + 134} ${by + b.h - 8} M ${bx + 134} ${by + 8} L ${bx + b.w - 14} ${by + b.h - 8}`}
-                      stroke="#1e293b"
-                      strokeOpacity="0.55"
-                      strokeWidth="3"
-                    />
-                    {/* Metallic rivets */}
-                    {[0.08, 0.29, 0.5, 0.71, 0.92].map((t) => (
-                      <circle
-                        key={t}
-                        cx={bx + b.w * t}
-                        cy={b.y}
-                        r={3}
-                        fill="#e2e8f0"
-                        stroke="#1e293b"
-                        strokeWidth="1"
+                // Steel Girder Block
+                if (b.kind === 'steel') {
+                  return (
+                    <g key={b.id}>
+                      <rect
+                        x={bx}
+                        y={by}
+                        width={b.w}
+                        height={b.h}
+                        rx={4}
+                        fill="url(#steel-girder-grad)"
+                        stroke="#0f172a"
+                        strokeWidth="2"
                       />
-                    ))}
-                  </g>
-                )
-              }
+                      <rect
+                        x={bx + 4}
+                        y={by + 5}
+                        width={b.w - 8}
+                        height={b.h - 10}
+                        rx={2}
+                        fill="none"
+                        stroke="#cbd5e1"
+                        strokeOpacity="0.45"
+                        strokeWidth="1.4"
+                      />
+                      {/* Truss diagonal ribs */}
+                      <path
+                        d={`M ${bx + 14} ${by + 8} L ${bx + 54} ${by + b.h - 8} M ${bx + 54} ${by + 8} L ${bx + 94} ${by + b.h - 8} M ${bx + 94} ${by + 8} L ${bx + 134} ${by + b.h - 8} M ${bx + 134} ${by + 8} L ${bx + b.w - 14} ${by + b.h - 8}`}
+                        stroke="#1e293b"
+                        strokeOpacity="0.55"
+                        strokeWidth="3"
+                      />
+                      {/* Metallic rivets */}
+                      {[0.08, 0.29, 0.5, 0.71, 0.92].map((t) => (
+                        <circle
+                          key={t}
+                          cx={bx + b.w * t}
+                          cy={b.y}
+                          r={3}
+                          fill="#e2e8f0"
+                          stroke="#1e293b"
+                          strokeWidth="1"
+                        />
+                      ))}
+                    </g>
+                  )
+                }
 
-              // Explosive Skull Bomb Brick
-              if (b.kind === 'bomb') {
+                // Explosive Skull Bomb Brick
+                if (b.kind === 'bomb') {
+                  return (
+                    <g key={b.id}>
+                      <rect
+                        x={bx}
+                        y={by}
+                        width={b.w}
+                        height={b.h}
+                        rx={4}
+                        fill="#1e293b"
+                        stroke="#fbbf24"
+                        strokeWidth="2.4"
+                      />
+                      <rect
+                        x={bx + 3}
+                        y={by + 3}
+                        width={b.w - 6}
+                        height={b.h - 6}
+                        rx={2}
+                        fill="#0f172a"
+                      />
+                      {/* Glowing spark at top of bomb brick */}
+                      <circle
+                        cx={b.x}
+                        cy={by + 2}
+                        r={6}
+                        fill="#fde047"
+                        opacity="0.9"
+                      />
+                      <circle cx={b.x} cy={by + 2} r={3} fill="#ffffff" />
+                      <text
+                        x={b.x}
+                        y={b.y + 1}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        fontSize="24"
+                      >
+                        💀
+                      </text>
+                    </g>
+                  )
+                }
+
+                // Standard Terracotta Masonry Brick with 3D Bevel + Bottom Shadow
+                const shade =
+                  BRICK_TERRACOTTA_SHADES[
+                    b.tier % BRICK_TERRACOTTA_SHADES.length
+                  ] ?? BRICK_TERRACOTTA_SHADES[0]
                 return (
                   <g key={b.id}>
                     <rect
@@ -488,81 +556,35 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
                       y={by}
                       width={b.w}
                       height={b.h}
-                      rx={4}
-                      fill="#1e293b"
-                      stroke="#fbbf24"
-                      strokeWidth="2.4"
+                      rx={3.5}
+                      fill={shade.fill}
+                      stroke={shade.stroke}
+                      strokeWidth="1.8"
                     />
+                    {/* Top sunlit highlight bevel */}
                     <rect
-                      x={bx + 3}
-                      y={by + 3}
-                      width={b.w - 6}
-                      height={b.h - 6}
-                      rx={2}
-                      fill="#0f172a"
+                      x={bx + 2.5}
+                      y={by + 2.5}
+                      width={Math.max(4, b.w - 5)}
+                      height={4.5}
+                      rx={1.5}
+                      fill={shade.top}
+                      opacity="0.7"
                     />
-                    {/* Glowing spark at top of bomb brick */}
-                    <circle
-                      cx={b.x}
-                      cy={by + 2}
-                      r={6}
-                      fill="#fde047"
-                      opacity="0.9"
+                    {/* Bottom 3D shadow ledge */}
+                    <rect
+                      x={bx + 2}
+                      y={by + b.h - 6.5}
+                      width={Math.max(4, b.w - 4)}
+                      height={4.5}
+                      rx={1.5}
+                      fill={shade.shadow}
+                      opacity="0.75"
                     />
-                    <circle cx={b.x} cy={by + 2} r={3} fill="#ffffff" />
-                    <text
-                      x={b.x}
-                      y={b.y + 1}
-                      textAnchor="middle"
-                      dominantBaseline="central"
-                      fontSize="24"
-                    >
-                      💀
-                    </text>
                   </g>
                 )
-              }
-
-              // Standard Terracotta Masonry Brick with 3D Bevel + Bottom Shadow
-              const shade =
-                BRICK_TERRACOTTA_SHADES[
-                  b.tier % BRICK_TERRACOTTA_SHADES.length
-                ] ?? BRICK_TERRACOTTA_SHADES[0]
-              return (
-                <g key={b.id}>
-                  <rect
-                    x={bx}
-                    y={by}
-                    width={b.w}
-                    height={b.h}
-                    rx={3.5}
-                    fill={shade.fill}
-                    stroke={shade.stroke}
-                    strokeWidth="1.8"
-                  />
-                  {/* Top sunlit highlight bevel */}
-                  <rect
-                    x={bx + 2.5}
-                    y={by + 2.5}
-                    width={Math.max(4, b.w - 5)}
-                    height={4.5}
-                    rx={1.5}
-                    fill={shade.top}
-                    opacity="0.7"
-                  />
-                  {/* Bottom 3D shadow ledge */}
-                  <rect
-                    x={bx + 2}
-                    y={by + b.h - 6.5}
-                    width={Math.max(4, b.w - 4)}
-                    height={4.5}
-                    rx={1.5}
-                    fill={shade.shadow}
-                    opacity="0.75"
-                  />
-                </g>
-              )
-            })}
+              })}
+            </g>
           </g>
 
           {/* LAYER 2: High-Contrast Prominent Circular Dartboard Wireframe Overlay for Crystal-Clear Aiming */}
