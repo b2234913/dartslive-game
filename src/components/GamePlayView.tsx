@@ -945,9 +945,9 @@ function CabinetBottomPlayerBar({
                 ? `MPR ${getCricketMPR(leg.players[idx]).toFixed(2)}`
                 : leg.kind === 'party'
                   ? leg.partyMode === 'pirate_barrel'
-                    ? `插劍 ${leg.players[idx].specialCount}`
+                    ? `總傷害 ${leg.players[idx].specialCount}`
                     : leg.partyMode === 'brick_breaker'
-                      ? `擊碎 ${leg.players[idx].specialCount} 磚`
+                      ? `破磚 ${leg.players[idx].specialCount} 塊`
                       : leg.partyMode === 'territory'
                         ? `總分 ${leg.players[idx].score}`
                         : `降溫 ${leg.players[idx].specialCount}`

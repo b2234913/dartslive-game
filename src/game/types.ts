@@ -156,6 +156,22 @@ export interface TerritoryCell {
   shields: number
 }
 
+export interface BrickCell {
+  id: string
+  row: number
+  col: number
+  /** Center X in 500x500 dartboard SVG coordinates */
+  x: number
+  /** Center Y in 500x500 dartboard SVG coordinates */
+  y: number
+  /** Brick width & height in SVG units */
+  w: number
+  h: number
+  /** Material color tier (0=stone/cyan, 1=amber, 2=coral, 3=gold bonus) */
+  tier: number
+  status: 'intact' | 'smashed' | 'collapsed'
+}
+
 export interface PartyState {
   kind: 'party'
   partyMode: PartyMode
@@ -168,30 +184,36 @@ export interface PartyState {
   turnPoints: number
   waitingForChange: boolean
   winnerIndex: number | null
-  /** Player who triggered the bomb / pirate trap (loser highlight) */
+  /** Player who triggered the bomb / got sunk (loser highlight) */
   loserIndex: number | null
   lastAward: DartAward | null
   /** Latest fun status event message displayed on stage */
   lastActionBanner: string | null
-  /** True when the last dart triggered an explosion / trap pop */
+  /** True when the last dart triggered an explosion / ship sunk */
   triggeredBoom: boolean
-  /** True when the last dart smashed a brick or stole a territory */
+  /** True when the last dart smashed bricks, collapsed wall, or stole territory */
   triggeredSmash: boolean
   history: TurnRecord[]
 
-  // --- Pirate Barrel (海盜船) state ---
-  /** Secret trap number (1..20) that pops the pirate */
-  pirateBombNumber: number
-  /** Numbers 1..20 already stabbed (safe) */
-  pirateStabbed: number[]
-  /** Remaining safe numbers auto-cleared via BULL */
-  pirateRevealedSafe: number[]
+  // --- Pirate Ship (海盜船 300 HP 砲戰) state ---
+  /** 3 sector numbers (1..20) that deduct opponent HP this turn */
+  pirateAttackNumbers: number[]
+  /** 1 sector number (1..20) that heals current player HP (max 300) this turn */
+  pirateHealNumber: number
+  /** Last sector hit for flash feedback */
+  pirateLastHitNumber: number | null
 
-  // --- Brick Breaker (射磚塊) state ---
-  /** HP (0..3) for bricks 1..20 keyed by number */
-  brickHp: Record<number, number>
-  /** Recently damaged brick numbers on the last dart for flash highlight */
-  lastHitBricks: number[]
+  // --- Brick Breaker (結構物理打磚塊，5回合) state ---
+  /** 2D masonry brick wall behind the circular dartboard */
+  bricks: BrickCell[]
+  /** Brick IDs directly smashed by the last dart */
+  lastSmashedBrickIds: string[]
+  /** Brick IDs that collapsed due to losing structural support on the last dart */
+  lastCollapsedBrickIds: string[]
+  /** Exact impact point (x, y) on the 500x500 SVG dartboard from the last dart */
+  lastImpactPoint: { x: number; y: number; radius: number } | null
+  /** How many full walls have been cleared so far */
+  wallsCleared: number
 
   // --- Territory War (搶地盤) state ---
   /** Ownership & shields for 1..20 + 25 (BULL) */

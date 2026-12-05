@@ -1,6 +1,8 @@
+import { BOARD_NUMBERS_CLOCKWISE } from '../board/dartsliveProtocol'
 import { getHitScore, type DartHit } from '../board/types'
 import { evaluateRoundAward } from './awards'
 import type {
+  BrickCell,
   PartyMode,
   PartyPlayerState,
   PartyState,
@@ -11,6 +13,14 @@ import type {
 
 export const PARTY_NUMBERS = Array.from({ length: 20 }, (_, i) => i + 1)
 export const TERRITORY_KEYS = [...PARTY_NUMBERS, 25]
+export const PIRATE_MAX_HP = 300
+
+const BRICK_ROWS = 9
+const BRICK_COLS = 9
+const BRICK_W = 40
+const BRICK_H = 36
+const WALL_LEFT = 70
+const WALL_TOP = 92
 
 export function getPartyModeTitle(mode: PartyMode): string {
   switch (mode) {
@@ -28,9 +38,9 @@ export function getPartyModeTitle(mode: PartyMode): string {
 export function getPartyModeChineseName(mode: PartyMode): string {
   switch (mode) {
     case 'pirate_barrel':
-      return '海盜船危機一髮'
+      return '海盜船砲戰'
     case 'brick_breaker':
-      return '霓虹射磚塊'
+      return '物理打磚塊'
     case 'territory':
       return '搶地盤大作戰'
     case 'bomb_panic':
@@ -41,14 +51,186 @@ export function getPartyModeChineseName(mode: PartyMode): string {
 export function getPartyMaxRounds(mode: PartyMode): number {
   switch (mode) {
     case 'pirate_barrel':
-      return 12
+      return 8
     case 'brick_breaker':
-      return 10
+      return 5
     case 'territory':
       return 8
     case 'bomb_panic':
       return 12
   }
+}
+
+/**
+ * Picks 3 distinct attack numbers (deduct opponent HP) and 1 heal number (restore own HP).
+ */
+export function rollPirateZones(rng: () => number = Math.random): {
+  attackNumbers: number[]
+  healNumber: number
+} {
+  const pool = [...PARTY_NUMBERS]
+  const picked: number[] = []
+  for (let i = 0; i < 4; i++) {
+    const idx = Math.floor(rng() * pool.length)
+    picked.push(pool.splice(idx, 1)[0])
+  }
+  return {
+    attackNumbers: picked.slice(0, 3),
+    healNumber: picked[3],
+  }
+}
+
+/**
+ * Generates a staggered running-bond masonry brick wall positioned directly behind
+ * the 500x500 circular dartboard (bottom row = solid ground foundation).
+ */
+export function createBrickWall(): BrickCell[] {
+  const bricks: BrickCell[] = []
+  for (let row = 0; row < BRICK_ROWS; row++) {
+    const isStaggered = row % 2 === 1
+    const colsInRow = isStaggered ? BRICK_COLS - 1 : BRICK_COLS
+    const rowOffsetX = isStaggered ? BRICK_W / 2 : 0
+    for (let col = 0; col < colsInRow; col++) {
+      const x = WALL_LEFT + rowOffsetX + col * BRICK_W + BRICK_W / 2
+      const y = WALL_TOP + row * BRICK_H + BRICK_H / 2
+      // Color tiers from top (golden/coral roof) to bottom (sturdy cyan/stone foundation)
+      const tier = row <= 1 ? 3 : row <= 3 ? 2 : row <= 6 ? 1 : 0
+      bricks.push({
+        id: `b_${row}_${col}`,
+        row,
+        col,
+        x,
+        y,
+        w: BRICK_W - 2,
+        h: BRICK_H - 2,
+        tier,
+        status: 'intact',
+      })
+    }
+  }
+  return bricks
+}
+
+/**
+ * Maps a DartHit to its physical (x, y) impact point & blast radius on the 500x500 dartboard.
+ */
+export function dartHitToBoardImpact(
+  hit: DartHit,
+): { x: number; y: number; radius: number } | null {
+  if (hit.ring === 'MISS') return null
+  const cx = 250
+  const cy = 250
+
+  if (hit.ring === 'INNER_BULL') {
+    return { x: cx, y: cy, radius: 52 }
+  }
+  if (hit.ring === 'OUTER_BULL') {
+    return { x: cx, y: cy, radius: 40 }
+  }
+
+  const sectorIdx = (BOARD_NUMBERS_CLOCKWISE as readonly number[]).indexOf(
+    hit.number,
+  )
+  if (sectorIdx < 0) return null
+  const angleRad = ((sectorIdx * 18 - 90) * Math.PI) / 180
+
+  const r =
+    hit.ring === 'INNER_SINGLE'
+      ? 66
+      : hit.ring === 'TRIPLE'
+        ? 113
+        : hit.ring === 'OUTER_SINGLE'
+          ? 149
+          : 184 // DOUBLE
+
+  const radius =
+    hit.ring === 'TRIPLE' ? 44 : hit.ring === 'DOUBLE' ? 34 : 22
+
+  return {
+    x: cx + r * Math.cos(angleRad),
+    y: cy + r * Math.sin(angleRad),
+    radius,
+  }
+}
+
+/**
+ * 2D structural support & gravity collapse physics solver for the brick wall:
+ * - Bottom row (row === BRICK_ROWS - 1) is anchored on the ground.
+ * - Any upper brick needs 2 stable supports underneath, OR 1 stable support plus
+ *   balanced horizontal neighbors (arch/edge); otherwise it loses structural stability
+ *   and collapses in a chain reaction!
+ */
+export function simulateWallCollapse(bricks: BrickCell[]): {
+  bricks: BrickCell[]
+  collapsedIds: string[]
+} {
+  const next = bricks.map((b) => ({ ...b }))
+  const collapsedIds: string[] = []
+
+  // Iterative fixed-point until no more bricks lose support
+  let changed = true
+  while (changed) {
+    changed = false
+    const intactByRow = new Map<number, BrickCell[]>()
+    for (const b of next) {
+      if (b.status !== 'intact') continue
+      const list = intactByRow.get(b.row)
+      if (list) list.push(b)
+      else intactByRow.set(b.row, [b])
+    }
+
+    const stableIds = new Set<string>()
+    // Ground foundation row is always stable if intact
+    for (const b of intactByRow.get(BRICK_ROWS - 1) ?? []) {
+      stableIds.add(b.id)
+    }
+
+    // Propagate stability upward from row BRICK_ROWS - 2 to row 0
+    for (let row = BRICK_ROWS - 2; row >= 0; row--) {
+      const rowBricks = intactByRow.get(row) ?? []
+      const belowBricks = (intactByRow.get(row + 1) ?? []).filter((b) =>
+        stableIds.has(b.id),
+      )
+
+      const maxColInRow = row % 2 === 1 ? BRICK_COLS - 2 : BRICK_COLS - 1
+
+      for (const b of rowBricks) {
+        const bLeft = b.x - b.w / 2
+        const bRight = b.x + b.w / 2
+
+        const supports = belowBricks.filter((s) => {
+          const sLeft = s.x - s.w / 2
+          const sRight = s.x + s.w / 2
+          const overlap = Math.min(bRight, sRight) - Math.max(bLeft, sLeft)
+          return overlap >= 6
+        })
+
+        if (supports.length >= 2) {
+          stableIds.add(b.id)
+        } else if (supports.length === 1) {
+          // Single-side support holds ONLY if anchored at the wall edge
+          // or braced on BOTH left & right by intact neighbors (masonry arch)
+          const isEdge = b.col === 0 || b.col === maxColInRow
+          const hasLeft = rowBricks.some((n) => n.col === b.col - 1)
+          const hasRight = rowBricks.some((n) => n.col === b.col + 1)
+          if (isEdge || (hasLeft && hasRight)) {
+            stableIds.add(b.id)
+          }
+        }
+      }
+    }
+
+    // Any intact brick that is NOT structurally stable collapses!
+    for (const b of next) {
+      if (b.status === 'intact' && !stableIds.has(b.id)) {
+        b.status = 'collapsed'
+        collapsedIds.push(b.id)
+        changed = true
+      }
+    }
+  }
+
+  return { bricks: next, collapsedIds }
 }
 
 export interface CreatePartyOptions {
@@ -62,24 +244,22 @@ export function createPartyState(options: CreatePartyOptions): PartyState {
   const rng = options.rng ?? Math.random
   const names = options.players.length > 0 ? options.players : ['Player 1']
 
+  const startingScore = options.partyMode === 'pirate_barrel' ? PIRATE_MAX_HP : 0
   const players: PartyPlayerState[] = names.map((name) => ({
     name,
-    score: 0,
+    score: startingScore,
     dartsThrown: 0,
     specialCount: 0,
   }))
 
-  const brickHp: Record<number, number> = {}
-  for (const n of PARTY_NUMBERS) {
-    brickHp[n] = 3
-  }
+  const { attackNumbers, healNumber } = rollPirateZones(rng)
+  const bricks = createBrickWall()
 
   const territories: Record<number, TerritoryCell> = {}
   for (const key of TERRITORY_KEYS) {
     territories[key] = { ownerIndex: null, shields: 0 }
   }
 
-  const pirateBombNumber = 1 + Math.floor(rng() * 20)
   const bombLimit = 220 + Math.floor(rng() * 101) // 220..320 secret threshold
 
   return {
@@ -100,11 +280,14 @@ export function createPartyState(options: CreatePartyOptions): PartyState {
     triggeredBoom: false,
     triggeredSmash: false,
     history: [],
-    pirateBombNumber,
-    pirateStabbed: [],
-    pirateRevealedSafe: [],
-    brickHp,
-    lastHitBricks: [],
+    pirateAttackNumbers: attackNumbers,
+    pirateHealNumber: healNumber,
+    pirateLastHitNumber: null,
+    bricks,
+    lastSmashedBrickIds: [],
+    lastCollapsedBrickIds: [],
+    lastImpactPoint: null,
+    wallsCleared: 0,
     territories,
     lastClaimedTerritory: null,
     bombPressure: 0,
@@ -197,10 +380,13 @@ export function applyPartyDart(
   let winnerIndex: number | null = null
   let loserIndex: number | null = null
 
-  let pirateStabbed = [...state.pirateStabbed]
-  let pirateRevealedSafe = [...state.pirateRevealedSafe]
-  const brickHp: Record<number, number> = { ...state.brickHp }
-  let lastHitBricks: number[] = []
+  let pirateLastHitNumber: number | null = null
+  let bricks = state.bricks.map((b) => ({ ...b }))
+  let lastSmashedBrickIds: string[] = []
+  let lastCollapsedBrickIds: string[] = []
+  let lastImpactPoint: { x: number; y: number; radius: number } | null = null
+  let wallsCleared = state.wallsCleared
+
   const territories: Record<number, TerritoryCell> = {}
   for (const key of TERRITORY_KEYS) {
     territories[key] = { ...state.territories[key] }
@@ -208,123 +394,160 @@ export function applyPartyDart(
   let lastClaimedTerritory: number | null = null
   let bombPressure = state.bombPressure
 
-  // === MODE 1: PIRATE BARREL (海盜船危機一髮) ===
+  // === MODE 1: PIRATE SHIP BATTLE (海盜船 300 HP 砲戰：3 攻擊對手扣分區 + 1 補血加分區) ===
   if (state.partyMode === 'pirate_barrel') {
     if (hit.ring === 'MISS') {
-      lastActionBanner = 'MISS！沒插到船身孔位'
+      lastActionBanner = '🌊 砲彈落海！MISS'
     } else if (hit.ring === 'OUTER_BULL' || hit.ring === 'INNER_BULL') {
-      deltaPoints = hit.ring === 'INNER_BULL' ? 400 : 300
-      active.score += deltaPoints
-      // Eliminate up to 2 unstabbed safe slots to crank up danger for the next player!
-      const safeCandidates = PARTY_NUMBERS.filter(
-        (n) =>
-          n !== state.pirateBombNumber &&
-          !pirateStabbed.includes(n) &&
-          !pirateRevealedSafe.includes(n),
-      )
-      const eliminateCount = Math.min(2, safeCandidates.length)
-      const cleared: number[] = []
-      for (let i = 0; i < eliminateCount; i++) {
-        const pick = Math.floor(rng() * safeCandidates.length)
-        const chosen = safeCandidates.splice(pick, 1)[0]
-        if (chosen !== undefined) {
-          pirateStabbed.push(chosen)
-          pirateRevealedSafe.push(chosen)
-          cleared.push(chosen)
+      const dmg = hit.ring === 'INNER_BULL' ? 70 : 40
+      pirateLastHitNumber = 25
+      deltaPoints = dmg
+      active.specialCount += dmg
+      triggeredSmash = true
+
+      if (players.length > 1) {
+        let sunkIdx: number | null = null
+        for (let i = 0; i < players.length; i++) {
+          if (i === idx) continue
+          players[i].score = Math.max(0, players[i].score - dmg)
+          if (players[i].score === 0 && sunkIdx === null) {
+            sunkIdx = i
+          }
+        }
+        if (sunkIdx !== null) {
+          triggeredBoom = true
+          loserIndex = sunkIdx
+          winnerIndex = idx
+          lastActionBanner = `💥 BULL 重砲直擊！${players[sunkIdx].name} 的海盜船沉沒！`
+        } else {
+          lastActionBanner = `🎯 BULL 重砲轟擊！對手船體 -${dmg} 分！`
+        }
+      } else {
+        // Solo practice: sink the 300 HP target ship!
+        active.score = Math.max(0, active.score - dmg)
+        if (active.score === 0) {
+          triggeredBoom = true
+          winnerIndex = 0
+          lastActionBanner = `💥 BULL 重砲直擊！成功擊沉 300 分海盜船！`
+        } else {
+          lastActionBanner = `🎯 BULL 重砲！目標船體 -${dmg}（剩餘 ${active.score}）`
         }
       }
-      triggeredSmash = cleared.length > 0
-      lastActionBanner =
-        cleared.length > 0
-          ? `🎯 BULL 幸運護盾！+${deltaPoints} 並排除安全孔 ${cleared.map((n) => `#${n}`).join(' ')}`
-          : `🎯 BULL 幸運護盾！+${deltaPoints}`
     } else {
       const num = hit.number
-      if (num === state.pirateBombNumber) {
-        triggeredBoom = true
-        loserIndex = idx
-        winnerIndex =
-          players.length > 1
-            ? pickWinnerByScore(players, false, idx)
-            : 0
-        lastActionBanner = `💥 BOOM!! ${active.name} 踩中機關 #${num}，海盜噴飛啦！`
-      } else if (pirateStabbed.includes(num)) {
-        lastActionBanner = `孔位 #${num} 已經插劍了，安全過關！`
-      } else {
-        pirateStabbed.push(num)
-        deltaPoints = 100 * hit.multiplier
-        active.score += deltaPoints
-        active.specialCount += 1
-        lastActionBanner = `⚔️ 插劍 #${num} 安全！+${deltaPoints}`
-      }
-    }
+      pirateLastHitNumber = num
 
-    // All 19 safe slots cleared -> survivor jackpot!
-    if (winnerIndex === null && pirateStabbed.length >= 19) {
-      deltaPoints += 500
-      active.score += 500
-      winnerIndex = pickWinnerByScore(players, false)
-      lastActionBanner = `🏴‍☠️ 全部安全孔清空！${active.name} 獲得 +500 船長大獎！`
+      if (state.pirateAttackNumbers.includes(num)) {
+        const dmg = 30 * hit.multiplier
+        deltaPoints = dmg
+        active.specialCount += dmg
+        triggeredSmash = true
+
+        if (players.length > 1) {
+          let sunkIdx: number | null = null
+          for (let i = 0; i < players.length; i++) {
+            if (i === idx) continue
+            players[i].score = Math.max(0, players[i].score - dmg)
+            if (players[i].score === 0 && sunkIdx === null) {
+              sunkIdx = i
+            }
+          }
+          if (sunkIdx !== null) {
+            triggeredBoom = true
+            loserIndex = sunkIdx
+            winnerIndex = idx
+            lastActionBanner = `💥 命中砲擊區 #${num} (-${dmg})！${players[sunkIdx].name} 海盜船沉沒！`
+          } else {
+            lastActionBanner = `⚔️ 砲擊區 #${num} 命中！對手扣 ${dmg} 分！`
+          }
+        } else {
+          active.score = Math.max(0, active.score - dmg)
+          if (active.score === 0) {
+            triggeredBoom = true
+            winnerIndex = 0
+            lastActionBanner = `💥 命中砲擊區 #${num}！成功擊沉 300 分海盜船！`
+          } else {
+            lastActionBanner = `⚔️ 砲擊區 #${num}！目標船體 -${dmg}（剩餘 ${active.score}）`
+          }
+        }
+      } else if (num === state.pirateHealNumber) {
+        const rawHeal = 20 * hit.multiplier
+        const prevHp = active.score
+        active.score = Math.min(PIRATE_MAX_HP, active.score + rawHeal)
+        const actualHeal = active.score - prevHp
+        deltaPoints = actualHeal
+        triggeredSmash = actualHeal > 0
+        lastActionBanner =
+          actualHeal > 0
+            ? `💚 加分修船區 #${num}！回復 +${actualHeal} 分（${active.score}/${PIRATE_MAX_HP}）`
+            : `💚 加分修船區 #${num}！船體已是滿分 ${PIRATE_MAX_HP}！`
+      } else {
+        lastActionBanner = `🌊 射中 #${num}（非本輪目標區塊）`
+      }
     }
   }
 
-  // === MODE 2: BRICK BREAKER (霓虹射磚塊) ===
+  // === MODE 2: BRICK BREAKER (圓形靶後磚牆 + 2D 結構支撐坍塌物理，5 回合) ===
   else if (state.partyMode === 'brick_breaker') {
-    if (hit.ring === 'MISS') {
-      lastActionBanner = 'MISS！球飛出牆外'
-    } else if (hit.ring === 'OUTER_BULL' || hit.ring === 'INNER_BULL') {
-      const alive = PARTY_NUMBERS.filter((n) => brickHp[n] > 0)
-      const dmgPerBrick = hit.ring === 'INNER_BULL' ? 2 : 1
-      const targets: number[] = []
-      const pool = [...alive]
-      for (let i = 0; i < Math.min(3, pool.length); i++) {
-        const pick = Math.floor(rng() * pool.length)
-        targets.push(pool.splice(pick, 1)[0])
-      }
-      let brokenNow = 0
-      for (const n of targets) {
-        const actual = Math.min(brickHp[n], dmgPerBrick)
-        brickHp[n] -= actual
-        deltaPoints += actual * 50
-        if (brickHp[n] === 0) {
-          deltaPoints += 200
-          active.specialCount += 1
-          brokenNow += 1
-        }
-      }
-      active.score += deltaPoints
-      lastHitBricks = targets
-      triggeredSmash = brokenNow > 0
-      lastActionBanner =
-        targets.length > 0
-          ? `⚡ BULL 雷射轟炸 ${targets.map((n) => `#${n}`).join(' ')}！+${deltaPoints}`
-          : '⚡ 所有磚塊皆已擊碎！'
+    const impact = dartHitToBoardImpact(hit)
+    if (!impact) {
+      lastActionBanner = 'MISS！飛鏢偏離磚牆'
     } else {
-      const n = hit.number
-      const curHp = brickHp[n] ?? 0
-      if (curHp <= 0) {
-        lastActionBanner = `磚塊 #${n} 早已粉碎！`
-      } else {
-        const dmg = Math.min(curHp, hit.multiplier)
-        brickHp[n] = curHp - dmg
-        const broke = brickHp[n] === 0
-        deltaPoints = dmg * 50 + (broke ? 200 : 0)
-        active.score += deltaPoints
-        lastHitBricks = [n]
-        if (broke) {
-          active.specialCount += 1
-          triggeredSmash = true
-          lastActionBanner = `💥 擊碎磚塊 #${n}！+${deltaPoints}`
-        } else {
-          lastActionBanner = `🔨 命中磚塊 #${n} (-${dmg} HP) +${deltaPoints}`
+      lastImpactPoint = impact
+
+      // 1. Directly smash all intact bricks within blast radius of the dart impact
+      const smashedIds: string[] = []
+      for (const b of bricks) {
+        if (b.status !== 'intact') continue
+        const dx = b.x - impact.x
+        const dy = b.y - impact.y
+        const dist = Math.hypot(dx, dy)
+        // Include subtle brick half-size tolerance so direct hits feel responsive
+        if (dist <= impact.radius + 8) {
+          b.status = 'smashed'
+          smashedIds.push(b.id)
         }
       }
-    }
 
-    const remainingBricks = PARTY_NUMBERS.filter((n) => brickHp[n] > 0).length
-    if (remainingBricks === 0) {
-      winnerIndex = pickWinnerByScore(players, false)
-      lastActionBanner = `🏆 全部 20 塊磚牆完全擊破！`
+      // 2. Run 2D structural support & gravity collapse physics!
+      const collapseResult = simulateWallCollapse(bricks)
+      bricks = collapseResult.bricks
+      const collapsedIds = collapseResult.collapsedIds
+
+      lastSmashedBrickIds = smashedIds
+      lastCollapsedBrickIds = collapsedIds
+
+      const smashedCount = smashedIds.length
+      const collapsedCount = collapsedIds.length
+      const totalDestroyed = smashedCount + collapsedCount
+
+      if (totalDestroyed > 0) {
+        deltaPoints = smashedCount * 100 + collapsedCount * 150
+        active.score += deltaPoints
+        active.specialCount += totalDestroyed
+        triggeredSmash = true
+
+        if (collapsedCount >= 4) {
+          lastActionBanner = `💥 結構大崩塌！擊碎 ${smashedCount} 磚 ＋ 垮落 ${collapsedCount} 磚（+${deltaPoints} 分）`
+        } else if (collapsedCount > 0) {
+          lastActionBanner = `🧱 連鎖坍塌！擊碎 ${smashedCount} 磚 ＋ 垮落 ${collapsedCount} 磚（+${deltaPoints} 分）`
+        } else {
+          lastActionBanner = `🔨 擊碎 ${smashedCount} 塊磚！（+${deltaPoints} 分）`
+        }
+      } else {
+        lastActionBanner = '💨 射進已空洞區域，未擊中磚塊'
+      }
+
+      // 3. Check if entire wall is demolished -> award +500 Wall Clear Bonus & rebuild fresh wall!
+      const remainingIntact = bricks.filter((b) => b.status === 'intact').length
+      if (remainingIntact === 0) {
+        wallsCleared += 1
+        deltaPoints += 500
+        active.score += 500
+        bricks = createBrickWall()
+        triggeredSmash = true
+        lastActionBanner = `🏆 整面磚牆完全瓦解！牆面清空獎勵 +500 分，新磚牆登場！`
+      }
     }
   }
 
@@ -372,7 +595,6 @@ export function applyPartyDart(
         lastActionBanner = `💥 削弱領地 ${label} 護盾 (-${strength})`
       }
 
-      // Bonus: D-BULL steals 1 extra random opponent territory!
       if (hit.ring === 'INNER_BULL') {
         const enemyTiles = PARTY_NUMBERS.filter(
           (n) =>
@@ -464,10 +686,12 @@ export function applyPartyDart(
       triggeredBoom,
       triggeredSmash,
       history,
-      pirateStabbed,
-      pirateRevealedSafe,
-      brickHp,
-      lastHitBricks,
+      pirateLastHitNumber,
+      bricks,
+      lastSmashedBrickIds,
+      lastCollapsedBrickIds,
+      lastImpactPoint,
+      wallsCleared,
       territories,
       lastClaimedTerritory,
       bombPressure,
@@ -483,7 +707,10 @@ export function applyPartyDart(
   }
 }
 
-export function advancePartyTurn(state: PartyState): PartyState {
+export function advancePartyTurn(
+  state: PartyState,
+  rng: () => number = Math.random,
+): PartyState {
   if (state.winnerIndex !== null) return state
 
   const rec: TurnRecord = {
@@ -518,6 +745,10 @@ export function advancePartyTurn(state: PartyState): PartyState {
     }
   }
 
+  // Re-roll the 3 attack + 1 heal sectors on every new turn in Pirate Ship!
+  const rolledPirate =
+    state.partyMode === 'pirate_barrel' ? rollPirateZones(rng) : null
+
   return {
     ...state,
     history,
@@ -530,7 +761,16 @@ export function advancePartyTurn(state: PartyState): PartyState {
     lastActionBanner: null,
     triggeredBoom: false,
     triggeredSmash: false,
-    lastHitBricks: [],
+    pirateAttackNumbers: rolledPirate
+      ? rolledPirate.attackNumbers
+      : state.pirateAttackNumbers,
+    pirateHealNumber: rolledPirate
+      ? rolledPirate.healNumber
+      : state.pirateHealNumber,
+    pirateLastHitNumber: null,
+    lastSmashedBrickIds: [],
+    lastCollapsedBrickIds: [],
+    lastImpactPoint: null,
     lastClaimedTerritory: null,
   }
 }

@@ -1,6 +1,6 @@
-import { Bomb, Flame, Sparkles, Zap } from 'lucide-react'
+import { Bomb, Flame, Heart, Swords, Zap } from 'lucide-react'
 import { BOARD_NUMBERS_CLOCKWISE } from '../board/dartsliveProtocol'
-import { PARTY_NUMBERS } from '../game/partyEngine'
+import { PIRATE_MAX_HP } from '../game/partyEngine'
 import type { PartyState } from '../game/types'
 
 const CX = 250
@@ -98,46 +98,71 @@ function ActionBanner({
 }
 
 function PirateBarrelStage({ state }: { state: PartyState }) {
-  const remainingUnstabbed = 20 - state.pirateStabbed.length
-  const dangerPct =
-    remainingUnstabbed > 0 ? Math.round((1 / remainingUnstabbed) * 100) : 100
-  const isHighDanger = dangerPct >= 20
-
   return (
     <div className="flex-1 min-h-0 flex flex-col items-center justify-center -translate-y-2 sm:-translate-y-3 px-4 sm:px-52 md:px-56 text-center">
-      {/* Compact Top Status Pills */}
-      <div className="flex flex-wrap items-center justify-center gap-2 mb-1.5">
-        <span className="rounded-xl border border-amber-400/50 bg-amber-950/60 px-3 py-1 text-xs sm:text-sm font-black text-amber-200">
-          剩餘 <strong className="text-white font-mono">{remainingUnstabbed}</strong> / 20 孔
+      {/* Ship HP Bars (300 Max HP) */}
+      <div className="w-full max-w-xl flex flex-wrap items-center justify-center gap-2 mb-1.5">
+        {state.players.map((p, idx) => {
+          const pct = Math.max(0, Math.min(100, (p.score / PIRATE_MAX_HP) * 100))
+          const isCurrent = idx === state.currentPlayerIndex
+          const hpBarCls =
+            pct <= 25
+              ? 'from-rose-600 to-red-500'
+              : pct <= 55
+                ? 'from-amber-400 to-orange-500'
+                : 'from-emerald-400 to-cyan-400'
+
+          return (
+            <div
+              key={idx}
+              className={`flex-1 min-w-[130px] max-w-[230px] rounded-xl border px-3 py-1.5 text-left transition ${
+                isCurrent
+                  ? 'border-amber-400/70 bg-amber-500/10 shadow'
+                  : 'border-white/10 bg-black/50 opacity-85'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1 text-xs font-black">
+                <span className="truncate text-white">{p.name}</span>
+                <span className="font-mono text-amber-200">
+                  {p.score}/{PIRATE_MAX_HP}
+                </span>
+              </div>
+              <div className="mt-1 h-2 w-full rounded-full bg-slate-900 overflow-hidden">
+                <div
+                  className={`h-full rounded-full bg-gradient-to-r ${hpBarCls} transition-all duration-300`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
+      {/* Legend Pills: 3 Attack + 1 Heal */}
+      <div className="flex flex-wrap items-center justify-center gap-2 mb-1.5 text-[11px] sm:text-xs font-bold">
+        <span className="inline-flex items-center gap-1 rounded-lg border border-rose-400/50 bg-rose-500/20 px-2.5 py-0.5 text-rose-200">
+          <Swords className="h-3.5 w-3.5 text-rose-300" />
+          扣對手 3 區：{state.pirateAttackNumbers.map((n) => `#${n}`).join(' ')} (-30×)
         </span>
-        <span
-          className={`rounded-xl border px-3 py-1 text-xs sm:text-sm font-black font-mono ${
-            isHighDanger
-              ? 'border-rose-400 bg-rose-500/25 text-rose-200 animate-pulse'
-              : 'border-cyan-400/40 bg-black/55 text-cyan-200'
-          }`}
-        >
-          踩雷率 {dangerPct}%
-        </span>
-        <span className="hidden md:inline-flex items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-200">
-          <Sparkles className="h-3.5 w-3.5 text-emerald-300" />
-          BULL 排除 2 安全孔 +300
+        <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-0.5 text-emerald-200">
+          <Heart className="h-3.5 w-3.5 text-emerald-300" />
+          加分補血 1 區：#{state.pirateHealNumber} (+20×)
         </span>
       </div>
 
-      {/* Circular 20-Wedge Pirate Barrel Dartboard */}
+      {/* Circular 20-Wedge Pirate Ship Battle Dartboard */}
       <div
-        className={`w-[min(82vw,58vh,470px)] aspect-square shrink-0 ${
+        className={`w-[min(80vw,54vh,450px)] aspect-square shrink-0 ${
           state.triggeredBoom ? 'animate-board-shake' : ''
         }`}
       >
         <svg viewBox="0 0 500 500" className="w-full h-full drop-shadow-2xl">
-          {/* Outer Wooden Barrel Rim */}
+          {/* Ocean & Wooden Ship Rim */}
           <circle
             cx={CX}
             cy={CY}
             r={244}
-            fill="#0b101d"
+            fill="#070d19"
             stroke="#b45309"
             strokeWidth="5"
           />
@@ -145,9 +170,8 @@ function PirateBarrelStage({ state }: { state: PartyState }) {
             cx={CX}
             cy={CY}
             r={196}
-            fill="#111827"
-            stroke="#f59e0b"
-            strokeOpacity="0.45"
+            fill="#0b1324"
+            stroke="#334155"
             strokeWidth="2"
           />
 
@@ -156,30 +180,27 @@ function PirateBarrelStage({ state }: { state: PartyState }) {
             const centerAngle = idx * 18
             const startAngle = centerAngle - 8.4
             const endAngle = centerAngle + 8.4
-            const isStabbed = state.pirateStabbed.includes(num)
-            const isBullSafe = state.pirateRevealedSafe.includes(num)
-            const isRevealedBomb =
-              state.triggeredBoom && num === state.pirateBombNumber
+            const isAttack = state.pirateAttackNumbers.includes(num)
+            const isHeal = num === state.pirateHealNumber
+            const justHit = state.pirateLastHitNumber === num
 
-            const fill = isRevealedBomb
-              ? '#ef4444'
-              : isBullSafe
-                ? 'rgba(16, 185, 129, 0.22)'
-                : isStabbed
+            const fill = isAttack
+              ? '#dc2626'
+              : isHeal
+                ? '#059669'
+                : idx % 2 === 0
                   ? '#0f172a'
-                  : idx % 2 === 0
-                    ? '#78350f'
-                    : '#92400e'
+                  : '#142038'
 
-            const stroke = isRevealedBomb
+            const stroke = justHit
               ? '#ffffff'
-              : isBullSafe
-                ? '#34d399'
-                : isStabbed
-                  ? '#1e293b'
-                  : '#fbbf24'
+              : isAttack
+                ? '#fca5a5'
+                : isHeal
+                  ? '#6ee7b7'
+                  : '#1e293b'
 
-            const iconPos = polarToCartesian(CX, CY, 130, centerAngle)
+            const iconPos = polarToCartesian(CX, CY, 134, centerAngle)
             const numPos = polarToCartesian(CX, CY, 219, centerAngle)
 
             return (
@@ -187,38 +208,24 @@ function PirateBarrelStage({ state }: { state: PartyState }) {
                 <path
                   d={describeSectorPath(CX, CY, 64, 192, startAngle, endAngle)}
                   fill={fill}
+                  fillOpacity={isAttack ? 0.85 : isHeal ? 0.85 : 0.9}
                   stroke={stroke}
-                  strokeWidth={isRevealedBomb ? 3.5 : isStabbed ? 1 : 1.5}
-                  strokeOpacity={isStabbed && !isBullSafe ? 0.6 : 0.9}
+                  strokeWidth={justHit ? 3.5 : isAttack || isHeal ? 2.2 : 1}
                 />
 
-                {/* Inner wedge status icon */}
-                <text
-                  x={iconPos.x}
-                  y={iconPos.y}
-                  textAnchor="middle"
-                  dominantBaseline="central"
-                  fontSize={isRevealedBomb ? 26 : isStabbed ? 18 : 15}
-                  fontWeight="900"
-                  fill={
-                    isRevealedBomb
-                      ? '#ffffff'
-                      : isBullSafe
-                        ? '#6ee7b7'
-                        : isStabbed
-                          ? '#38bdf8'
-                          : '#fde68a'
-                  }
-                  opacity={isStabbed && !isBullSafe ? 0.65 : 1}
-                >
-                  {isRevealedBomb
-                    ? '💥'
-                    : isBullSafe
-                      ? '🛡'
-                      : isStabbed
-                        ? '⚔'
-                        : '?'}
-                </text>
+                {(isAttack || isHeal) && (
+                  <text
+                    x={iconPos.x}
+                    y={iconPos.y}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize="20"
+                    fontWeight="900"
+                    fill="#ffffff"
+                  >
+                    {isAttack ? '⚔' : '💚'}
+                  </text>
+                )}
 
                 {/* Real Dartboard Number Ring */}
                 <text
@@ -230,11 +237,13 @@ function PirateBarrelStage({ state }: { state: PartyState }) {
                   fontWeight="900"
                   fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
                   fill={
-                    isRevealedBomb
-                      ? '#fca5a5'
-                      : isStabbed
-                        ? '#475569'
-                        : '#fef3c7'
+                    justHit
+                      ? '#ffffff'
+                      : isAttack
+                        ? '#fca5a5'
+                        : isHeal
+                          ? '#6ee7b7'
+                          : '#64748b'
                   }
                 >
                   {num}
@@ -243,13 +252,19 @@ function PirateBarrelStage({ state }: { state: PartyState }) {
             )
           })}
 
-          {/* Center BULL Pirate Captain Hub */}
+          {/* Center BULL Cannon Hub */}
           <circle
             cx={CX}
             cy={CY}
             r={56}
             fill={state.triggeredBoom ? '#991b1b' : '#1e1b4b'}
-            stroke={state.triggeredBoom ? '#f87171' : '#fbbf24'}
+            stroke={
+              state.pirateLastHitNumber === 25
+                ? '#ffffff'
+                : state.triggeredBoom
+                  ? '#f87171'
+                  : '#fbbf24'
+            }
             strokeWidth="4"
           />
           <text
@@ -257,21 +272,21 @@ function PirateBarrelStage({ state }: { state: PartyState }) {
             y={CY - 10}
             textAnchor="middle"
             dominantBaseline="central"
-            fontSize="30"
+            fontSize="28"
           >
             {state.triggeredBoom ? '💥' : '🏴‍☠️'}
           </text>
           <text
             x={CX}
-            y={CY + 24}
+            y={CY + 22}
             textAnchor="middle"
             dominantBaseline="central"
-            fontSize="13"
+            fontSize="12"
             fontWeight="900"
             fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-            fill={isHighDanger ? '#fca5a5' : '#fde68a'}
+            fill="#fde68a"
           >
-            {state.triggeredBoom ? 'BOOM!' : 'BULL 🛡'}
+            BULL -40/-70
           </text>
         </svg>
       </div>
@@ -285,147 +300,242 @@ function PirateBarrelStage({ state }: { state: PartyState }) {
   )
 }
 
-function BrickBreakerStage({ state }: { state: PartyState }) {
-  const remainingBricks = PARTY_NUMBERS.filter(
-    (n) => (state.brickHp[n] ?? 0) > 0,
-  ).length
+const BRICK_TIER_COLORS: Record<number, { fill: string; stroke: string }> = {
+  0: { fill: '#0284c7', stroke: '#7dd3fc' }, // Foundation cyan-blue stone
+  1: { fill: '#d97706', stroke: '#fde68a' }, // Mid amber brick
+  2: { fill: '#e11d48', stroke: '#fda4af' }, // Upper coral-red brick
+  3: { fill: '#ca8a04', stroke: '#fef08a' }, // Top gold crown brick
+}
 
-  const rings = [
-    { tier: 1, rIn: 64, rOut: 103 },
-    { tier: 2, rIn: 107, rOut: 146 },
-    { tier: 3, rIn: 150, rOut: 190 },
-  ]
+function BrickBreakerStage({ state }: { state: PartyState }) {
+  const intactCount = state.bricks.filter((b) => b.status === 'intact').length
+  const totalBricks = state.bricks.length
+  const animKey = `${state.round}-${state.currentPlayerIndex}-${state.turnDarts.length}-${state.wallsCleared}`
 
   return (
     <div className="flex-1 min-h-0 flex flex-col items-center justify-center -translate-y-2 sm:-translate-y-3 px-4 sm:px-52 md:px-56 text-center">
-      {/* Compact Header Strip */}
+      {/* Top Status Strip */}
       <div className="flex flex-wrap items-center justify-center gap-2 mb-1.5">
         <span className="rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-3.5 py-1 text-xs sm:text-sm font-black font-mono text-cyan-200">
-          剩餘磚區 <strong className="text-white">{remainingBricks}</strong> / 20
+          剩餘磚塊 <strong className="text-white">{intactCount}</strong> /{' '}
+          {totalBricks}
         </span>
         <span className="inline-flex items-center gap-1 rounded-xl border border-amber-400/45 bg-amber-500/15 px-3 py-1 text-xs sm:text-sm font-bold text-amber-200">
           <Zap className="h-3.5 w-3.5 text-amber-300" />
-          3 層扇形磚牆 • BULL 雷射轟 3 區
+          打斷下方支撐讓上層連鎖垮塌（垮落 +150/磚！）
         </span>
       </div>
 
-      {/* Circular 20-Wedge Concentric 3-Layer Neon Brick Dartboard */}
+      {/* Circular Dartboard Wireframe Overlaid Directly Over 2D Structural Brick Wall */}
       <div className="w-[min(82vw,58vh,470px)] aspect-square shrink-0">
         <svg viewBox="0 0 500 500" className="w-full h-full drop-shadow-2xl">
+          <defs>
+            <clipPath id="brick-board-clip">
+              <circle cx={CX} cy={CY} r={195} />
+            </clipPath>
+          </defs>
+
+          {/* Outer Dartboard Rim */}
           <circle
             cx={CX}
             cy={CY}
             r={244}
             fill="#070b14"
-            stroke="#22d3ee"
-            strokeOpacity="0.65"
+            stroke="#38bdf8"
+            strokeOpacity="0.6"
             strokeWidth="4"
           />
-          <circle
-            cx={CX}
-            cy={CY}
-            r={196}
-            fill="#0b1120"
-            stroke="#334155"
-            strokeWidth="1.5"
-          />
+          <circle cx={CX} cy={CY} r={196} fill="#0a0f1d" />
 
-          {BOARD_NUMBERS_CLOCKWISE.map((num, idx) => {
-            const centerAngle = idx * 18
-            const startAngle = centerAngle - 8.2
-            const endAngle = centerAngle + 8.2
-            const hp = state.brickHp[num] ?? 0
-            const justHit = state.lastHitBricks.includes(num)
-            const numPos = polarToCartesian(CX, CY, 219, centerAngle)
+          {/* LAYER 1: 2D Masonry Brick Wall Behind the Circular Dartboard */}
+          <g clipPath="url(#brick-board-clip)">
+            {/* Solid ground foundation beam at y = 416 */}
+            <rect x={50} y={416} width={400} height={32} fill="#1e293b" />
+            <line
+              x1={50}
+              y1={416}
+              x2={450}
+              y2={416}
+              stroke="#64748b"
+              strokeWidth="3"
+            />
 
-            const activeColor =
-              hp === 3 ? '#06b6d4' : hp === 2 ? '#f59e0b' : '#f43f5e'
-            const activeStroke =
-              hp === 3 ? '#67e8f9' : hp === 2 ? '#fde68a' : '#fda4af'
+            {state.bricks.map((b) => {
+              const col = BRICK_TIER_COLORS[b.tier] ?? BRICK_TIER_COLORS[0]
+              const isJustSmashed = state.lastSmashedBrickIds.includes(b.id)
+              const isJustCollapsed = state.lastCollapsedBrickIds.includes(b.id)
 
-            return (
-              <g key={num}>
-                {rings.map((ring) => {
-                  const intact = hp >= ring.tier
-                  return (
-                    <path
-                      key={ring.tier}
-                      d={describeSectorPath(
-                        CX,
-                        CY,
-                        ring.rIn,
-                        ring.rOut,
-                        startAngle,
-                        endAngle,
-                      )}
-                      fill={intact ? activeColor : '#0f172a'}
-                      fillOpacity={
-                        intact
-                          ? ring.tier === 3
-                            ? 0.92
-                            : ring.tier === 2
-                              ? 0.78
-                              : 0.68
-                          : 0.35
-                      }
-                      stroke={
-                        justHit && intact
-                          ? '#ffffff'
-                          : intact
-                            ? activeStroke
-                            : '#1e293b'
-                      }
-                      strokeWidth={justHit && intact ? 2.8 : intact ? 1.4 : 0.8}
+              if (b.status === 'intact') {
+                return (
+                  <g key={b.id}>
+                    <rect
+                      x={b.x - b.w / 2}
+                      y={b.y - b.h / 2}
+                      width={b.w}
+                      height={b.h}
+                      rx={4}
+                      fill={col.fill}
+                      fillOpacity={0.86}
+                      stroke={col.stroke}
+                      strokeWidth="1.4"
                     />
-                  )
-                })}
+                    {/* Subtle brick bevel highlight */}
+                    <line
+                      x1={b.x - b.w / 2 + 4}
+                      y1={b.y - b.h / 2 + 4}
+                      x2={b.x + b.w / 2 - 4}
+                      y2={b.y - b.h / 2 + 4}
+                      stroke="#ffffff"
+                      strokeOpacity="0.3"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
+                  </g>
+                )
+              }
 
-                <text
-                  x={numPos.x}
-                  y={numPos.y}
-                  textAnchor="middle"
-                  dominantBaseline="central"
-                  fontSize="19"
-                  fontWeight="900"
-                  fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-                  fill={hp === 0 ? '#334155' : justHit ? '#ffffff' : activeStroke}
-                >
-                  {num}
-                </text>
-              </g>
-            )
-          })}
+              if (isJustSmashed) {
+                return (
+                  <rect
+                    key={`${b.id}-smash-${animKey}`}
+                    x={b.x - b.w / 2}
+                    y={b.y - b.h / 2}
+                    width={b.w}
+                    height={b.h}
+                    rx={4}
+                    fill="#ffffff"
+                    stroke="#fbbf24"
+                    strokeWidth="2"
+                    className="animate-brick-smash"
+                  />
+                )
+              }
 
-          {/* Center BULL Laser Core */}
-          <circle
-            cx={CX}
-            cy={CY}
-            r={55}
-            fill="#1e1b4b"
-            stroke="#fbbf24"
-            strokeWidth="3.5"
-          />
-          <text
-            x={CX}
-            y={CY - 10}
-            textAnchor="middle"
-            dominantBaseline="central"
-            fontSize="24"
-          >
-            ⚡
-          </text>
-          <text
-            x={CX}
-            y={CY + 16}
-            textAnchor="middle"
-            dominantBaseline="central"
-            fontSize="14"
-            fontWeight="900"
-            fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-            fill="#fde68a"
-          >
-            BULL
-          </text>
+              if (isJustCollapsed) {
+                return (
+                  <rect
+                    key={`${b.id}-fall-${animKey}`}
+                    x={b.x - b.w / 2}
+                    y={b.y - b.h / 2}
+                    width={b.w}
+                    height={b.h}
+                    rx={4}
+                    fill="#f59e0b"
+                    stroke="#fef08a"
+                    strokeWidth="2"
+                    className="animate-brick-fall"
+                  />
+                )
+              }
+
+              return null
+            })}
+
+            {/* Blast Impact Ring */}
+            {state.lastImpactPoint && (
+              <circle
+                key={`impact-${animKey}`}
+                cx={state.lastImpactPoint.x}
+                cy={state.lastImpactPoint.y}
+                r={state.lastImpactPoint.radius}
+                fill="rgba(251, 191, 36, 0.16)"
+                stroke="#fde047"
+                strokeWidth="3"
+                strokeDasharray="6 4"
+              />
+            )}
+          </g>
+
+          {/* LAYER 2: Semi-Transparent Circular Dartboard Wireframe Overlay for Aiming */}
+          <g className="pointer-events-none">
+            {/* Double / Triple / Bull rings */}
+            <circle
+              cx={CX}
+              cy={CY}
+              r={194}
+              fill="none"
+              stroke="#ffffff"
+              strokeOpacity="0.45"
+              strokeWidth="2"
+            />
+            <circle
+              cx={CX}
+              cy={CY}
+              r={176}
+              fill="none"
+              stroke="#ffffff"
+              strokeOpacity="0.28"
+              strokeWidth="1.2"
+            />
+            <circle
+              cx={CX}
+              cy={CY}
+              r={122}
+              fill="none"
+              stroke="#38bdf8"
+              strokeOpacity="0.42"
+              strokeWidth="1.6"
+            />
+            <circle
+              cx={CX}
+              cy={CY}
+              r={104}
+              fill="none"
+              stroke="#38bdf8"
+              strokeOpacity="0.32"
+              strokeWidth="1.2"
+            />
+            <circle
+              cx={CX}
+              cy={CY}
+              r={30}
+              fill="rgba(239, 68, 68, 0.18)"
+              stroke="#f87171"
+              strokeOpacity="0.7"
+              strokeWidth="1.8"
+            />
+            <circle
+              cx={CX}
+              cy={CY}
+              r={13}
+              fill="rgba(15, 23, 42, 0.55)"
+              stroke="#fbbf24"
+              strokeWidth="1.8"
+            />
+
+            {/* 20 Radial Spider Wires + Real Dartboard Number Ring */}
+            {BOARD_NUMBERS_CLOCKWISE.map((num, idx) => {
+              const wireAngle = idx * 18 - 9
+              const pIn = polarToCartesian(CX, CY, 30, wireAngle)
+              const pOut = polarToCartesian(CX, CY, 194, wireAngle)
+              const numPos = polarToCartesian(CX, CY, 219, idx * 18)
+              return (
+                <g key={num}>
+                  <line
+                    x1={pIn.x}
+                    y1={pIn.y}
+                    x2={pOut.x}
+                    y2={pOut.y}
+                    stroke="#ffffff"
+                    strokeOpacity="0.28"
+                    strokeWidth="1.1"
+                  />
+                  <text
+                    x={numPos.x}
+                    y={numPos.y}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize="19"
+                    fontWeight="900"
+                    fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                    fill="#e2e8f0"
+                  >
+                    {num}
+                  </text>
+                </g>
+              )
+            })}
+          </g>
         </svg>
       </div>
 
