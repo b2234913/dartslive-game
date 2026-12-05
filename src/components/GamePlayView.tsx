@@ -1,16 +1,24 @@
 import {
   ArrowRight,
+  Bluetooth,
   Crown,
   Gamepad2,
   LogOut,
+  Mic,
+  MicOff,
   Pause,
   Play,
   RotateCcw,
+  Settings,
+  Sliders,
   Sparkles,
+  Sun,
   Timer,
   Trophy,
   Undo2,
   User,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -41,6 +49,22 @@ import { DeciderLegCard } from './DeciderLegCard'
 import { InteractiveDartboard } from './InteractiveDartboard'
 import { PlayerAvatar } from './PlayerAvatar'
 
+export interface GameSystemControls {
+  connectionLabel: string
+  connectionCls: string
+  onConnectionClick: () => void
+  soundEnabled: boolean
+  onToggleSound: () => void
+  onOpenSoundSettings: () => void
+  voiceEnabled: boolean
+  onToggleVoice: () => void
+  onCycleAutoAdvance: () => void
+  wakeLockSupported: boolean
+  wakeLockEnabled: boolean
+  wakeLockActive: boolean
+  onToggleWakeLock: () => void
+}
+
 interface GamePlayViewProps {
   match: MatchState
   playerAvatars?: Array<string | undefined>
@@ -61,6 +85,7 @@ interface GamePlayViewProps {
   onSelectDeciderGame: (gameType: LegGameType, starterIndex: number) => void
   onRematch: () => void
   onExitToLobby: () => void
+  systemControls?: GameSystemControls
 }
 
 const CABINET_PLAYER_THEMES = [
@@ -856,8 +881,10 @@ export function GamePlayView({
   onSelectDeciderGame,
   onRematch,
   onExitToLobby,
+  systemControls,
 }: GamePlayViewProps) {
   const [manualBoardOpen, setManualBoardOpen] = useState(false)
+  const [optionsOpen, setOptionsOpen] = useState(false)
   const [expiredHitKey, setExpiredHitKey] = useState<number>(0)
 
   // Show 1.1s zoomed dartboard hit animation whenever a dart lands
@@ -928,52 +955,19 @@ export function GamePlayView({
     : 0
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col gap-2">
-      {/* Slim Top Utility Strip (Undo & Next Player are now directly on the cabinet stage!) */}
-      <div className="shrink-0 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          {leg && match.legWinnerIndex === null && (
-            <button
-              type="button"
-              onClick={() => onThrowDart(createDartHit(0, 'MISS'))}
-              disabled={waitingForChange}
-              className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-40 transition"
-            >
-              MISS (0)
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          {leg && match.legWinnerIndex === null && (
-            <button
-              type="button"
-              onClick={() => setManualBoardOpen((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-semibold transition ${
-                manualBoardOpen
-                  ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
-              }`}
-            >
-              <Gamepad2 className="h-3.5 w-3.5" />
-              手動點擊靶盤
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onExitToLobby}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-1 text-xs font-semibold text-rose-300 hover:bg-rose-500/25 transition"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            回大廳
-          </button>
-        </div>
-      </div>
-
+    <div className="relative flex-1 min-h-0 flex flex-col">
       {/* Decider Choice Card (full scrollable center if needed on tiny phones) */}
       {leg === null && match.matchWinnerIndex === null && (
-        <div className="flex-1 min-h-0 overflow-y-auto flex items-center justify-center py-2">
+        <div className="relative flex-1 min-h-0 overflow-y-auto flex items-center justify-center p-4 bg-gradient-to-b from-slate-900 via-slate-950 to-black">
+          <button
+            type="button"
+            onClick={() => setOptionsOpen(true)}
+            className="absolute right-4 top-4 z-20 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-slate-900/85 px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-200 hover:border-cyan-400/60 hover:text-white transition shadow-lg"
+          >
+            <Settings className="h-4 w-4 text-cyan-400" />
+            OPTION
+          </button>
+
           <div className="w-full max-w-2xl">
             <DeciderLegCard
               match={match}
@@ -985,10 +979,10 @@ export function GamePlayView({
         </div>
       )}
 
-      {/* === FULL-VIEWPORT DARTSLIVE CABINET STAGE === */}
+      {/* === PURE FULL-VIEWPORT DARTSLIVE CABINET STAGE === */}
       {leg && (
         <section
-          className={`relative flex-1 min-h-0 overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-b ${stageBgClass} shadow-2xl flex flex-col`}
+          className={`relative flex-1 min-h-0 overflow-hidden bg-gradient-to-b ${stageBgClass} flex flex-col`}
         >
           {/* Cabinet Top Bar: Left Mode Ribbon + Larger Round Details | Right Long-Press Undo 3-Dart Slots */}
           <div className="relative z-10 shrink-0 flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 p-3 sm:p-4 pb-0">
@@ -1033,6 +1027,21 @@ export function GamePlayView({
               <CricketCabinetStage state={leg} />
             ) : (
               <PracticeCabinetStage state={leg} />
+            )}
+
+            {/* === BOTTOM-LEFT SINGLE CLEAN OPTION BUTTON === */}
+            {match.legWinnerIndex === null && (
+              <div className="absolute left-3 sm:left-5 bottom-3 sm:bottom-4 z-20">
+                <button
+                  type="button"
+                  onClick={() => setOptionsOpen(true)}
+                  className="inline-flex items-center gap-2 rounded-2xl border border-white/15 bg-slate-950/75 px-4 py-2.5 sm:px-5 sm:py-3 text-sm sm:text-base font-bold tracking-wide text-slate-300 hover:border-cyan-400/60 hover:bg-slate-900 hover:text-white active:scale-95 transition shadow-lg backdrop-blur-sm"
+                  title="開啟遊戲選單（重新開始、回大廳、手動靶盤與系統設定）"
+                >
+                  <Settings className="h-4 w-4 sm:h-5 sm:w-5 text-slate-400" />
+                  <span>OPTION</span>
+                </button>
+              </div>
             )}
 
             {/* === BOTTOM-RIGHT NEXT PLAYER / AUTO-COUNTDOWN BUTTON === */}
@@ -1217,6 +1226,211 @@ export function GamePlayView({
             playerAvatars={playerAvatars}
           />
         </section>
+      )}
+
+      {/* === IN-GAME OPTIONS MODAL === */}
+      {optionsOpen && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4"
+          onClick={() => setOptionsOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-slate-700 bg-slate-900 p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Settings className="h-5 w-5 text-cyan-400" />
+                <h3 className="text-base font-black tracking-wider text-white uppercase">
+                  GAME OPTION
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOptionsOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition"
+                aria-label="關閉選單"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Primary Match Actions */}
+            <div className="grid grid-cols-1 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setOptionsOpen(false)
+                  onRematch()
+                }}
+                className="flex items-center justify-center gap-2 rounded-2xl border border-cyan-500/40 bg-cyan-500/15 px-4 py-3 text-sm font-black text-cyan-200 hover:bg-cyan-500/25 transition"
+              >
+                <RotateCcw className="h-4 w-4" />
+                重新開始此局遊戲
+              </button>
+
+              {leg && match.legWinnerIndex === null && (
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOptionsOpen(false)
+                      setManualBoardOpen(true)
+                    }}
+                    className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-slate-700 bg-slate-950 px-2 py-2.5 text-xs font-bold text-slate-200 hover:border-cyan-400/50 hover:bg-slate-800 transition"
+                  >
+                    <Gamepad2 className="h-4 w-4 text-cyan-400" />
+                    手動靶盤
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={waitingForChange}
+                    onClick={() => {
+                      setOptionsOpen(false)
+                      onThrowDart(createDartHit(0, 'MISS'))
+                    }}
+                    className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-slate-700 bg-slate-950 px-2 py-2.5 text-xs font-bold text-slate-200 hover:border-amber-400/50 hover:bg-slate-800 disabled:opacity-40 transition"
+                  >
+                    <X className="h-4 w-4 text-amber-400" />
+                    MISS (0)
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!canUndo}
+                    onClick={() => {
+                      setOptionsOpen(false)
+                      onUndo()
+                    }}
+                    className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-slate-700 bg-slate-950 px-2 py-2.5 text-xs font-bold text-slate-200 hover:border-amber-400/50 hover:bg-slate-800 disabled:opacity-40 transition"
+                  >
+                    <Undo2 className="h-4 w-4 text-amber-300" />
+                    Undo 悔鏢
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOptionsOpen(false)
+                  onExitToLobby()
+                }}
+                className="flex items-center justify-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/15 px-4 py-3 text-sm font-black text-rose-200 hover:bg-rose-500/25 transition"
+              >
+                <LogOut className="h-4 w-4" />
+                返回遊戲大廳
+              </button>
+            </div>
+
+            {/* System Quick Toggles */}
+            {systemControls && (
+              <div className="border-t border-slate-800 pt-3.5 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  系統快捷設定
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOptionsOpen(false)
+                    systemControls.onConnectionClick()
+                  }}
+                  className={`w-full flex items-center justify-between rounded-xl border px-3.5 py-2 text-xs font-bold transition hover:brightness-110 ${systemControls.connectionCls}`}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Bluetooth className="h-4 w-4" />
+                    實靶連線狀態
+                  </span>
+                  <span>{systemControls.connectionLabel}</span>
+                </button>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={systemControls.onToggleSound}
+                    className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                      systemControls.soundEnabled
+                        ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200'
+                        : 'border-slate-700 bg-slate-950 text-slate-400'
+                    }`}
+                  >
+                    {systemControls.soundEnabled ? (
+                      <Volume2 className="h-3.5 w-3.5" />
+                    ) : (
+                      <VolumeX className="h-3.5 w-3.5" />
+                    )}
+                    {systemControls.soundEnabled ? '音效：開' : '音效：關'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOptionsOpen(false)
+                      systemControls.onOpenSoundSettings()
+                    }}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-800 transition"
+                  >
+                    <Sliders className="h-3.5 w-3.5 text-cyan-400" />
+                    全域音效設定
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={systemControls.onToggleVoice}
+                    className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                      systemControls.voiceEnabled
+                        ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200'
+                        : 'border-slate-700 bg-slate-950 text-slate-400'
+                    }`}
+                  >
+                    {systemControls.voiceEnabled ? (
+                      <Mic className="h-3.5 w-3.5" />
+                    ) : (
+                      <MicOff className="h-3.5 w-3.5" />
+                    )}
+                    {systemControls.voiceEnabled ? '語音報分：開' : '語音報分：關'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={systemControls.onCycleAutoAdvance}
+                    className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                      autoAdvanceSec === 0
+                        ? 'border-slate-700 bg-slate-950 text-slate-400'
+                        : 'border-amber-400/40 bg-amber-500/15 text-amber-200'
+                    }`}
+                  >
+                    <Timer className="h-3.5 w-3.5 text-amber-300" />
+                    {autoAdvanceSec === 0
+                      ? '自動換輪：關'
+                      : `自動換輪：${autoAdvanceSec}s`}
+                  </button>
+
+                  {systemControls.wakeLockSupported && (
+                    <button
+                      type="button"
+                      onClick={systemControls.onToggleWakeLock}
+                      className={`col-span-2 flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                        !systemControls.wakeLockEnabled
+                          ? 'border-slate-700 bg-slate-950 text-slate-400'
+                          : systemControls.wakeLockActive
+                            ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                            : 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200'
+                      }`}
+                    >
+                      <Sun className="h-3.5 w-3.5" />
+                      {systemControls.wakeLockEnabled
+                        ? '螢幕常亮：開啟中'
+                        : '螢幕常亮：已關閉'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {/* Optional Floating Manual Clickable Virtual Dartboard Modal (never stretches page height!) */}

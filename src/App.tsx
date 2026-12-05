@@ -1193,13 +1193,10 @@ export default function App() {
         onClose={() => setSoundModalOpen(false)}
       />
 
-      {/* Top Navbar */}
-      <header className="shrink-0 sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
-        <div
-          className={`mx-auto max-w-7xl px-3 sm:px-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3 ${
-            isInActiveGame ? 'py-1.5' : 'py-2.5'
-          }`}
-        >
+      {/* Top Navbar (hidden during active gameplay for clean full-screen arcade cabinet look) */}
+      {!isInActiveGame && (
+        <header className="shrink-0 sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
+          <div className="mx-auto max-w-7xl px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-3">
             <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
               <Radio className="h-5 w-5 text-white" />
@@ -1363,11 +1360,12 @@ export default function App() {
           </div>
         </div>
       </header>
+      )}
 
       <main
         className={
           isInActiveGame
-            ? 'mx-auto w-full max-w-7xl flex-1 min-h-0 overflow-hidden px-2 sm:px-4 py-2 flex flex-col'
+            ? 'w-full flex-1 min-h-0 overflow-hidden flex flex-col'
             : 'mx-auto w-full max-w-7xl flex-1 px-4 py-5 space-y-5'
         }
       >
@@ -1424,6 +1422,32 @@ export default function App() {
               onSelectDeciderGame={handleSelectDeciderGame}
               onRematch={handleRematch}
               onExitToLobby={handleExitToLobby}
+              systemControls={{
+                connectionLabel: statusBadge.text,
+                connectionCls: statusBadge.cls,
+                onConnectionClick: () => {
+                  if (
+                    connection.status !== 'connected' &&
+                    selectedMode === 'bluetooth' &&
+                    webBleSupported &&
+                    secureContext
+                  ) {
+                    triggerBluetoothScan(false)
+                  } else {
+                    setActiveView('board')
+                  }
+                },
+                soundEnabled,
+                onToggleSound: () => setSoundEnabled((v) => !v),
+                onOpenSoundSettings: () => setSoundModalOpen(true),
+                voiceEnabled,
+                onToggleVoice: toggleVoice,
+                onCycleAutoAdvance: cycleAutoAdvance,
+                wakeLockSupported: isWakeLockSupported(),
+                wakeLockEnabled,
+                wakeLockActive,
+                onToggleWakeLock: toggleWakeLock,
+              }}
             />
           ) : (
             <GameLobby
