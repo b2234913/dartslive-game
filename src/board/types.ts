@@ -9,7 +9,7 @@ export type SegmentRing =
 
 export type Multiplier = 0 | 1 | 2 | 3
 
-export type ConnectionMode = 'bluetooth' | 'bridge' | 'mock'
+export type ConnectionMode = 'bluetooth' | 'mock'
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
 
@@ -55,8 +55,6 @@ export interface ConnectionInfo {
   deviceName?: string
   detail?: string
   error?: string
-  /** Whether the remote bridge currently has a BLE board connected */
-  bridgeBoardConnected?: boolean
 }
 
 export function getHitScore(hit: DartHit, fatBull = true): number {

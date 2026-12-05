@@ -6,7 +6,7 @@
 
 ## ✅ 已完成階段 (v1.0 – v1.5)
 
-- **硬體連線與協議**：Web Bluetooth 直連 DARTSLIVE Home（支援自動重連）、可選 Python BLE-to-WebSocket 橋接伺服器、完整 82 分區 + CHANGE 鍵解碼。
+- **硬體連線與協議**：Web Bluetooth 直連 DARTSLIVE Home（支援自動重連）、完整 82 分區 + CHANGE 鍵解碼。
 - **PWA 桌面／行動端安裝 (v1.5)**：完整 Web App Manifest、Network-First Service Worker、專屬高解析靶盤 App 圖示與一鍵「安裝 App」按鈕，支援 Chrome / Edge / Android 獨立無網址列全螢幕啟動。
 - **遊戲模式引擎**：
   - `01 GAME`（301 / 501 / 701、Open / Double / Master In & Out、Fat / Separate Bull、結鏢建議）

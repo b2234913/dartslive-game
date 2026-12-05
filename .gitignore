@@ -22,8 +22,5 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-
-# Python BLE bridge
-bridge/.venv/
 **/__pycache__/
 *.pyc

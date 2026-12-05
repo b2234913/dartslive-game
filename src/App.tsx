@@ -20,7 +20,6 @@ import {
   Trophy,
   Volume2,
   VolumeX,
-  Wifi,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -41,10 +40,6 @@ import {
   isWebBluetoothSupported,
   WebBluetoothBoardClient,
 } from './board/webBluetoothAdapter'
-import {
-  getDefaultBridgeUrl,
-  WebSocketBridgeClient,
-} from './board/webSocketBridgeAdapter'
 import { AwardOverlay } from './components/AwardOverlay'
 import { DailyRecordsView } from './components/DailyRecordsView'
 import { FirstThrowModal } from './components/FirstThrowModal'
@@ -175,13 +170,12 @@ export default function App() {
   const [selectedMode, setSelectedMode] = useState<ConnectionMode>(() =>
     isWebBluetoothSupported() && isSecureContextForBluetooth()
       ? 'bluetooth'
-      : 'bridge',
+      : 'mock',
   )
-  const [bridgeUrl, setBridgeUrl] = useState<string>(() => getDefaultBridgeUrl())
   const [connection, setConnection] = useState<ConnectionInfo>({
     mode: 'mock',
     status: 'disconnected',
-    detail: '請選擇連線模式，或直接點擊靶盤模擬測試',
+    detail: '請點擊掃描藍牙連線實靶，或切換虛擬靶盤模擬測試',
   })
 
   const [soundEnabled, setSoundEnabled] = useState(true)
@@ -846,7 +840,7 @@ export default function App() {
     setLastEvent(null)
   }, [dismissTurnTransition])
 
-  // --- Unified Board Event Router (BLE / Bridge / Mock) ---
+  // --- Unified Board Event Router (BLE / Mock) ---
   const handleBoardEvent = useCallback(
     (event: BoardEvent) => {
       setEventHistory((prev) => [event, ...prev.slice(0, 39)])
@@ -986,7 +980,6 @@ export default function App() {
   )
 
   const bleClientRef = useRef<WebBluetoothBoardClient | null>(null)
-  const bridgeClientRef = useRef<WebSocketBridgeClient | null>(null)
   const handleEventRef = useRef(handleBoardEvent)
   useEffect(() => {
     handleEventRef.current = handleBoardEvent
@@ -998,13 +991,7 @@ export default function App() {
       onConnectionChange: setConnection,
       onLog: appendLog,
     })
-    const bridge = new WebSocketBridgeClient({
-      onEvent: (e) => handleEventRef.current(e),
-      onConnectionChange: setConnection,
-      onLog: appendLog,
-    })
     bleClientRef.current = ble
-    bridgeClientRef.current = bridge
 
     if (isWebBluetoothSupported() && isSecureContextForBluetooth()) {
       void ble.tryAutoReconnect()
@@ -1012,7 +999,6 @@ export default function App() {
 
     return () => {
       ble.disconnect()
-      bridge.disconnect()
     }
   }, [appendLog])
 
@@ -1042,7 +1028,6 @@ export default function App() {
   const switchMode = (mode: ConnectionMode) => {
     if (mode !== selectedMode) {
       bleClientRef.current?.disconnect()
-      bridgeClientRef.current?.disconnect()
       setSelectedMode(mode)
       if (mode === 'mock') {
         setConnection({
@@ -1055,10 +1040,7 @@ export default function App() {
         setConnection({
           mode,
           status: 'disconnected',
-          detail:
-            mode === 'bluetooth'
-              ? '點擊按鈕掃描 DARTSLIVE Home'
-              : '輸入桌機橋接 WebSocket 位址後點擊連線',
+          detail: '點擊按鈕掃描 DARTSLIVE Home',
         })
       }
     }
@@ -1074,17 +1056,6 @@ export default function App() {
   const secureContext = isSecureContextForBluetooth()
 
   const statusBadge = useMemo(() => {
-    if (connection.mode === 'bridge' && connection.status === 'connected') {
-      return connection.bridgeBoardConnected
-        ? {
-            text: `橋接已連靶 (${connection.deviceName ?? 'DARTSLIVE'})`,
-            cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
-          }
-        : {
-            text: '橋接已連線 (等待實靶)',
-            cls: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
-          }
-    }
     switch (connection.status) {
       case 'connected':
         return {
@@ -1817,18 +1788,6 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => switchMode('bridge')}
-                    className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
-                      selectedMode === 'bridge'
-                        ? 'bg-cyan-500 text-slate-950 shadow'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <Wifi className="h-4 w-4" />
-                    桌機橋接 (iOS / Tailscale)
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => switchMode('mock')}
                     className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
                       selectedMode === 'mock'
@@ -1877,50 +1836,6 @@ export default function App() {
                     </>
                   )}
 
-                  {selectedMode === 'bridge' && (
-                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                      <input
-                        type="text"
-                        value={bridgeUrl}
-                        onChange={(e) => setBridgeUrl(e.target.value)}
-                        placeholder="wss://.../bridge-ws"
-                        className="w-full sm:w-64 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs sm:text-sm font-mono text-cyan-200 focus:border-cyan-500 focus:outline-none"
-                      />
-                      {connection.status === 'connected' ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              bridgeClientRef.current?.sendCommand('reconnect')
-                            }
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/25 transition"
-                          >
-                            <RefreshCw className="h-3.5 w-3.5" />
-                            重掃實靶
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => bridgeClientRef.current?.disconnect()}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-500/20 border border-rose-500/40 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/30 transition"
-                          >
-                            中斷
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            bridgeClientRef.current?.connect(bridgeUrl)
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 px-4 py-2 text-sm font-bold text-slate-950 hover:bg-cyan-400 transition"
-                        >
-                          <Wifi className="h-4 w-4" />
-                          連線橋接服務
-                        </button>
-                      )}
-                    </div>
-                  )}
-
                   {selectedMode === 'mock' && (
                     <span className="text-xs text-slate-400">
                       點選下方靶盤任何分區即可即時模擬 DARTSLIVE Home 封包與音效
@@ -1935,8 +1850,8 @@ export default function App() {
                     <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" />
                     <div>
                       {!webBleSupported
-                        ? '目前瀏覽器不支援 Web Bluetooth（例如 iPhone / iPad Safari）。請切換至「桌機橋接模式」或在 iOS 使用 Bluefy 瀏覽器。'
-                        : '目前頁面為非加密 HTTP，Web Bluetooth 僅支援 HTTPS 或 localhost。請改開 Tailscale HTTPS 網址或使用「桌機橋接模式」。'}
+                        ? '目前瀏覽器不支援 Web Bluetooth（例如 iPhone / iPad Safari）。請改用 Android / 電腦版 Chrome・Edge，或在 iOS 使用 Bluefy 瀏覽器。'
+                        : '目前頁面為非加密 HTTP，Web Bluetooth 僅支援 HTTPS 或 localhost。請改用 HTTPS 網址開啟。'}
                     </div>
                   </div>
                 )}
