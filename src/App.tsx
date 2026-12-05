@@ -46,6 +46,7 @@ import {
 } from './board/webSocketBridgeAdapter'
 import { AwardOverlay } from './components/AwardOverlay'
 import { DailyRecordsView } from './components/DailyRecordsView'
+import { FirstThrowModal } from './components/FirstThrowModal'
 import { GameLobby } from './components/GameLobby'
 import { GamePlayView } from './components/GamePlayView'
 import { InteractiveDartboard } from './components/InteractiveDartboard'
@@ -198,12 +199,21 @@ export default function App() {
   // Active match & undo stack
   const [match, setMatch] = useState<MatchState | null>(null)
   const [undoStack, setUndoStack] = useState<MatchState[]>([])
+  const [pendingStartConfig, setPendingStartConfig] =
+    useState<GameConfig | null>(null)
+  const [pendingModalKey, setPendingModalKey] = useState(0)
+  const [bullOffHits, setBullOffHits] = useState<DartHit[]>([])
   const [introSplash, setIntroSplash] = useState<{
     title: string
     subtitle: string
     players: IntroSplashPlayer[]
   } | null>(null)
   const introTimerRef = useRef<number | null>(null)
+
+  const pendingStartRef = useRef(pendingStartConfig)
+  useEffect(() => {
+    pendingStartRef.current = pendingStartConfig
+  }, [pendingStartConfig])
 
   const recordsStoreRef = useRef(recordsStore)
   useEffect(() => {
@@ -349,7 +359,7 @@ export default function App() {
   }, [])
 
   // --- Match Actions ---
-  const handleStartGame = useCallback(
+  const launchMatchNow = useCallback(
     (config: GameConfig) => {
       initSpeechVoices()
       setFatBull(config.fatBull)
@@ -380,6 +390,24 @@ export default function App() {
       )
     },
     [appendLog, triggerMatchIntroSplash, updateRecordsStore],
+  )
+
+  const handleStartGame = useCallback(
+    (config: GameConfig) => {
+      initSpeechVoices()
+      // Multi-player matches open Coin Toss + Bull-Off (2P) or Order Draw (3-4P)
+      if (config.players.length >= 2) {
+        setBullOffHits([])
+        setPendingModalKey((k) => k + 1)
+        setPendingStartConfig(config)
+        if (soundEnabledRef.current) {
+          playChangeSound()
+        }
+        return
+      }
+      launchMatchNow(config)
+    },
+    [launchMatchNow],
   )
 
   const applyDartToActiveMatch = useCallback(
@@ -590,8 +618,8 @@ export default function App() {
   const handleRematch = useCallback(() => {
     const current = matchRef.current
     if (!current) return
-    handleStartGame(current.config)
-  }, [handleStartGame])
+    launchMatchNow(current.config)
+  }, [launchMatchNow])
 
   const handleExitToLobby = useCallback(() => {
     matchRef.current = null
@@ -605,6 +633,20 @@ export default function App() {
   const handleBoardEvent = useCallback(
     (event: BoardEvent) => {
       setEventHistory((prev) => [event, ...prev.slice(0, 39)])
+
+      // Capture live dartboard throws during 2-player Bull-Off (Cork) modal
+      if (pendingStartRef.current) {
+        if (event.type === 'HIT') {
+          if (soundEnabledRef.current) {
+            playHitSound(event.hit)
+          }
+          setBullOffHits((prev) =>
+            prev.length >= 2 ? [event.hit] : [...prev, event.hit],
+          )
+          appendLog(`[BULL-OFF] 命中 ${event.hit.label}`)
+        }
+        return
+      }
 
       // Route into active game when on Games tab with a running match
       if (activeViewRef.current === 'games' && matchRef.current) {
@@ -1002,6 +1044,25 @@ export default function App() {
         players={introSplash?.players ?? []}
         onDismiss={dismissIntroSplash}
       />
+
+      {/* 2-Player Coin Toss & Bull-Off / 3-4 Player Order Draw Modal */}
+      {pendingStartConfig && (
+        <FirstThrowModal
+          key={pendingModalKey}
+          pendingConfig={pendingStartConfig}
+          bullOffHits={bullOffHits}
+          onResetBullOffHits={() => setBullOffHits([])}
+          onConfirmOrder={(reordered) => {
+            setPendingStartConfig(null)
+            setBullOffHits([])
+            launchMatchNow(reordered)
+          }}
+          onCancel={() => {
+            setPendingStartConfig(null)
+            setBullOffHits([])
+          }}
+        />
+      )}
 
       <SoundSettingsModal
         open={soundModalOpen}
