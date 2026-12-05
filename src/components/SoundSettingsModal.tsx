@@ -9,6 +9,8 @@ import {
   playSlotSound,
   saveCustomSound,
   setSoundPreset,
+  SOUND_PRESETS,
+  SOUND_SLOT_META,
   type SoundPreset,
   type SoundSlot,
 } from '../utils/sound'
@@ -18,73 +20,8 @@ interface SoundSettingsModalProps {
   onClose: () => void
 }
 
-const PRESETS: Array<{ id: SoundPreset; name: string; desc: string }> = [
-  {
-    id: 'ding',
-    name: '叮叮叮 (清脆鈴響)',
-    desc: '2倍「叮叮」、3倍「叮叮叮！」',
-  },
-  {
-    id: 'pew',
-    name: '啾啾啾 (街機雷射)',
-    desc: '2倍「啾啾」、3倍「啾啾啾！」',
-  },
-  {
-    id: 'cyber',
-    name: '重低音衝擊',
-    desc: '2倍 / 3倍低音斬擊連發',
-  },
-]
-
-const SLOTS: Array<{
-  slot: SoundSlot
-  title: string
-  subtitle: string
-  accent: string
-}> = [
-  {
-    slot: 'd_bull',
-    title: 'D-BULL (D50)',
-    subtitle: '內紅心 — 重低音爆發 + 雙八度電子和弦',
-    accent: 'text-rose-300 border-rose-500/40 bg-rose-500/10',
-  },
-  {
-    slot: 's_bull',
-    title: 'S-BULL (S50)',
-    subtitle: '外紅心 — 電能衝擊 + 明亮雙音環響',
-    accent: 'text-amber-300 border-amber-500/40 bg-amber-500/10',
-  },
-  {
-    slot: 'triple',
-    title: 'TRIPLE (三倍區)',
-    subtitle: '三倍 — 3 連擊遞增衝擊（叩！叩！轟！！）',
-    accent: 'text-cyan-300 border-cyan-500/40 bg-cyan-500/10',
-  },
-  {
-    slot: 'double',
-    title: 'DOUBLE (雙倍區)',
-    subtitle: '雙倍 — 2 連擊遞增衝擊（叩！叮！）',
-    accent: 'text-emerald-300 border-emerald-500/40 bg-emerald-500/10',
-  },
-  {
-    slot: 'single',
-    title: 'SINGLE (單倍區)',
-    subtitle: '單倍 — 俐落電子靶命中聲',
-    accent: 'text-slate-200 border-slate-700 bg-slate-800/70',
-  },
-  {
-    slot: 'miss',
-    title: 'MISS (脫靶)',
-    subtitle: '脫靶沉悶低音',
-    accent: 'text-slate-400 border-slate-700 bg-slate-900',
-  },
-  {
-    slot: 'change',
-    title: 'CHANGE (換人 / 下一輪過場)',
-    subtitle: '換人與換輪過場滑音 + 上揚電子提示音',
-    accent: 'text-indigo-300 border-indigo-500/40 bg-indigo-500/10',
-  },
-]
+const PRESETS = SOUND_PRESETS
+const SLOTS = SOUND_SLOT_META
 
 export function SoundSettingsModal({ open, onClose }: SoundSettingsModalProps) {
   const [preset, setPresetState] = useState<SoundPreset>(() => getSoundPreset())

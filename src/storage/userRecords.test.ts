@@ -11,11 +11,18 @@ import {
   createZeroOneState,
 } from '../game/zeroOneEngine'
 import {
+  addUserProfile,
   appendCompletedLegRecords,
   buildDailySummaries,
+  clearAllUserCustomSounds,
+  clearUserCustomSoundClip,
   computeUserLiveRating,
+  findUserProfileByName,
   recordPracticeRound,
+  setUserCustomSoundClip,
   toLocalDateKey,
+  updateUserAvatar,
+  updateUserSoundPreset,
   type UserRecordsStore,
 } from './userRecords'
 
@@ -153,5 +160,52 @@ describe('User Profiles & Daily Practice Records', () => {
     expect(store.records).toHaveLength(1)
     expect(store.records[0].userName).toBe('Shooter')
     expect(store.users.map((u) => u.name)).toEqual(['Shooter'])
+  })
+
+  it('stores and cleans up per-user avatars and custom sound profiles independently', () => {
+    let store: UserRecordsStore = { users: [], records: [] }
+    store = addUserProfile(store, 'Alice')
+    store = addUserProfile(store, 'Bob')
+
+    const alice = findUserProfileByName(store.users, 'alice')
+    const bob = findUserProfileByName(store.users, 'Bob')
+    expect(alice).toBeDefined()
+    expect(bob).toBeDefined()
+    if (!alice || !bob) return
+
+    store = updateUserAvatar(store, alice.id, 'data:image/webp;base64,AAA')
+    store = updateUserSoundPreset(store, alice.id, 'pew')
+    store = setUserCustomSoundClip(
+      store,
+      alice.id,
+      'd_bull',
+      'data:audio/mp3;base64,BBB',
+    )
+    store = updateUserSoundPreset(store, bob.id, 'cyber')
+
+    const aliceUpdated = findUserProfileByName(store.users, 'Alice')
+    const bobUpdated = findUserProfileByName(store.users, 'Bob')
+    expect(aliceUpdated?.avatarDataUrl).toBe('data:image/webp;base64,AAA')
+    expect(aliceUpdated?.soundConfig?.preset).toBe('pew')
+    expect(aliceUpdated?.soundConfig?.customClips?.d_bull).toBe(
+      'data:audio/mp3;base64,BBB',
+    )
+    expect(bobUpdated?.avatarDataUrl).toBeUndefined()
+    expect(bobUpdated?.soundConfig?.preset).toBe('cyber')
+
+    // Clearing individual slot keeps preset intact
+    store = clearUserCustomSoundClip(store, alice.id, 'd_bull')
+    expect(
+      findUserProfileByName(store.users, 'Alice')?.soundConfig?.customClips,
+    ).toBeUndefined()
+    expect(
+      findUserProfileByName(store.users, 'Alice')?.soundConfig?.preset,
+    ).toBe('pew')
+
+    // Clearing all removes soundConfig cleanly
+    store = clearAllUserCustomSounds(store, alice.id)
+    store = updateUserAvatar(store, alice.id, undefined)
+    expect(findUserProfileByName(store.users, 'Alice')?.soundConfig).toBeUndefined()
+    expect(findUserProfileByName(store.users, 'Alice')?.avatarDataUrl).toBeUndefined()
   })
 })

@@ -1,6 +1,7 @@
 import {
   Crosshair,
   Flame,
+  Music2,
   Play,
   Plus,
   Swords,
@@ -23,11 +24,13 @@ import type {
   ZeroOneStartScore,
 } from '../game/types'
 import {
+  findUserProfileByName,
   loadLastLobbyPlayers,
   saveLastLobbyPlayers,
   type LobbyPlayerSlot,
   type UserProfile,
 } from '../storage/userRecords'
+import { PlayerAvatar } from './PlayerAvatar'
 
 interface GameLobbyProps {
   defaultFatBull: boolean
@@ -710,6 +713,15 @@ export function GameLobby({
                 ]
                 const canRemove =
                   effectiveSlots.length > (mode === 'match' ? 2 : 1)
+                const matchedProfile = slot.tracked
+                  ? findUserProfileByName(savedUsers, slot.name)
+                  : undefined
+                const hasCustomSound = Boolean(
+                  matchedProfile?.soundConfig?.preset ||
+                    (matchedProfile?.soundConfig?.customClips &&
+                      Object.keys(matchedProfile.soundConfig.customClips)
+                        .length > 0),
+                )
                 return (
                   <div
                     key={idx}
@@ -720,11 +732,28 @@ export function GameLobby({
                     }`}
                   >
                     <div className="flex items-center gap-2">
-                      <span
-                        className={`h-8 w-8 shrink-0 rounded-lg font-black text-xs flex items-center justify-center ${badgeColors[idx % badgeColors.length]}`}
-                      >
-                        P{idx + 1}
-                      </span>
+                      {matchedProfile?.avatarDataUrl ? (
+                        <div className="relative shrink-0">
+                          <PlayerAvatar
+                            name={matchedProfile.name}
+                            avatarDataUrl={matchedProfile.avatarDataUrl}
+                            size="sm"
+                            shape="rounded"
+                            className="h-8 w-8"
+                          />
+                          <span
+                            className={`absolute -bottom-1 -right-1 rounded px-1 text-[9px] font-black leading-tight ${badgeColors[idx % badgeColors.length]}`}
+                          >
+                            {idx + 1}
+                          </span>
+                        </div>
+                      ) : (
+                        <span
+                          className={`h-8 w-8 shrink-0 rounded-lg font-black text-xs flex items-center justify-center ${badgeColors[idx % badgeColors.length]}`}
+                        >
+                          P{idx + 1}
+                        </span>
+                      )}
 
                       {/* Tracked (Saved User) vs Tmp (Unrecorded) toggle */}
                       <div className="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800 shrink-0">
@@ -790,6 +819,15 @@ export function GameLobby({
                           placeholder={`Player ${idx + 1} (暫時不紀錄)`}
                           className="flex-1 min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-sm font-semibold text-white focus:border-cyan-400 focus:outline-none"
                         />
+                      )}
+
+                      {hasCustomSound && (
+                        <span
+                          className="shrink-0 inline-flex items-center justify-center rounded-lg border border-amber-400/40 bg-amber-500/15 p-1.5 text-amber-300"
+                          title="此玩家已設定專屬對戰音效"
+                        >
+                          <Music2 className="h-3.5 w-3.5" />
+                        </span>
                       )}
 
                       {canRemove && (

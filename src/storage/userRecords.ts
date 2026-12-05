@@ -6,6 +6,7 @@ import {
   type FlightInfo,
 } from '../game/rating'
 import type { ActiveLegState } from '../game/types'
+import type { SoundPreset, SoundSlot } from '../utils/sound'
 
 export type SessionKind =
   | '301'
@@ -22,10 +23,21 @@ export type SessionKind =
 export type CricketMarkCountKey = 5 | 6 | 7 | 8 | 9
 export type CricketCountMap = Partial<Record<CricketMarkCountKey, number>>
 
+export interface UserSoundConfig {
+  /** null / undefined = inherit global sound preset & global custom clips */
+  preset?: SoundPreset | null
+  /** Per-user custom audio data URLs overriding individual sound slots */
+  customClips?: Partial<Record<SoundSlot, string>>
+}
+
 export interface UserProfile {
   id: string
   name: string
   createdAt: number
+  /** Compressed square avatar data URL (160x160 WebP / JPEG) */
+  avatarDataUrl?: string
+  /** Optional per-user sound profile (preset + custom SFX clips) */
+  soundConfig?: UserSoundConfig
 }
 
 export interface SessionRecord {
@@ -177,13 +189,27 @@ export function loadRecordsStore(): UserRecordsStore {
   }
 }
 
-export function saveRecordsStore(store: UserRecordsStore): void {
-  if (typeof window === 'undefined') return
+export function trySaveRecordsStore(store: UserRecordsStore): boolean {
+  if (typeof window === 'undefined') return true
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(store))
+    return true
   } catch {
-    // Ignore quota error
+    return false
   }
+}
+
+export function saveRecordsStore(store: UserRecordsStore): void {
+  trySaveRecordsStore(store)
+}
+
+export function findUserProfileByName(
+  users: UserProfile[],
+  rawName: string,
+): UserProfile | undefined {
+  const lower = rawName.trim().toLowerCase()
+  if (!lower) return undefined
+  return users.find((u) => u.name.toLowerCase() === lower)
 }
 
 export function ensureUserInStore(
@@ -258,6 +284,120 @@ export function deleteSessionRecord(
   return {
     ...store,
     records: store.records.filter((r) => r.id !== recordId),
+  }
+}
+
+export function updateUserAvatar(
+  store: UserRecordsStore,
+  userId: string,
+  avatarDataUrl: string | undefined,
+): UserRecordsStore {
+  return {
+    ...store,
+    users: store.users.map((u) => {
+      if (u.id !== userId) return u
+      if (!avatarDataUrl) {
+        const next = { ...u }
+        delete next.avatarDataUrl
+        return next
+      }
+      return { ...u, avatarDataUrl }
+    }),
+  }
+}
+
+export function updateUserSoundPreset(
+  store: UserRecordsStore,
+  userId: string,
+  preset: SoundPreset | null,
+): UserRecordsStore {
+  return {
+    ...store,
+    users: store.users.map((u) => {
+      if (u.id !== userId) return u
+      const prevClips = u.soundConfig?.customClips
+      const hasClips = prevClips && Object.keys(prevClips).length > 0
+      if (!preset && !hasClips) {
+        const next = { ...u }
+        delete next.soundConfig
+        return next
+      }
+      return {
+        ...u,
+        soundConfig: {
+          ...u.soundConfig,
+          preset,
+        },
+      }
+    }),
+  }
+}
+
+export function setUserCustomSoundClip(
+  store: UserRecordsStore,
+  userId: string,
+  slot: SoundSlot,
+  dataUrl: string,
+): UserRecordsStore {
+  return {
+    ...store,
+    users: store.users.map((u) => {
+      if (u.id !== userId) return u
+      return {
+        ...u,
+        soundConfig: {
+          ...u.soundConfig,
+          customClips: {
+            ...u.soundConfig?.customClips,
+            [slot]: dataUrl,
+          },
+        },
+      }
+    }),
+  }
+}
+
+export function clearUserCustomSoundClip(
+  store: UserRecordsStore,
+  userId: string,
+  slot: SoundSlot,
+): UserRecordsStore {
+  return {
+    ...store,
+    users: store.users.map((u) => {
+      if (u.id !== userId) return u
+      const nextClips = { ...u.soundConfig?.customClips }
+      delete nextClips[slot]
+      const hasClips = Object.keys(nextClips).length > 0
+      const hasPreset = Boolean(u.soundConfig?.preset)
+      if (!hasClips && !hasPreset) {
+        const next = { ...u }
+        delete next.soundConfig
+        return next
+      }
+      return {
+        ...u,
+        soundConfig: {
+          ...u.soundConfig,
+          customClips: hasClips ? nextClips : undefined,
+        },
+      }
+    }),
+  }
+}
+
+export function clearAllUserCustomSounds(
+  store: UserRecordsStore,
+  userId: string,
+): UserRecordsStore {
+  return {
+    ...store,
+    users: store.users.map((u) => {
+      if (u.id !== userId) return u
+      const next = { ...u }
+      delete next.soundConfig
+      return next
+    }),
   }
 }
 

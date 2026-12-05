@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Download,
   Flame,
+  Music2,
   Pencil,
   Plus,
   Target,
@@ -19,13 +20,17 @@ import type { AwardId } from '../game/awards'
 import {
   buildDailySummaries,
   computeUserLiveRating,
+  findUserProfileByName,
   toLocalDateKey,
   type CricketMarkCountKey,
   type DailySummary,
   type SessionKind,
   type UserRecordsStore,
 } from '../storage/userRecords'
+import type { SoundPreset, SoundSlot } from '../utils/sound'
+import { PlayerAvatar } from './PlayerAvatar'
 import { RatingGauge } from './RatingGauge'
+import { UserProfilePersonalizationCard } from './UserProfilePersonalizationCard'
 
 interface DailyRecordsViewProps {
   store: UserRecordsStore
@@ -34,6 +39,15 @@ interface DailyRecordsViewProps {
   onAddUser: (name: string) => void
   onRenameUser: (userId: string, newName: string) => void
   onDeleteUser: (userId: string) => void
+  onUpdateAvatar: (userId: string, avatarDataUrl: string | undefined) => boolean
+  onUpdateSoundPreset: (userId: string, preset: SoundPreset | null) => boolean
+  onSetCustomSoundClip: (
+    userId: string,
+    slot: SoundSlot,
+    dataUrl: string,
+  ) => boolean
+  onClearCustomSoundClip: (userId: string, slot: SoundSlot) => void
+  onClearAllCustomSounds: (userId: string) => void
   onDeleteRecord: (recordId: string) => void
   onImportStore: (imported: UserRecordsStore) => void
 }
@@ -166,6 +180,11 @@ export function DailyRecordsView({
   onAddUser,
   onRenameUser,
   onDeleteUser,
+  onUpdateAvatar,
+  onUpdateSoundPreset,
+  onSetCustomSoundClip,
+  onClearCustomSoundClip,
+  onClearAllCustomSounds,
   onDeleteRecord,
   onImportStore,
 }: DailyRecordsViewProps) {
@@ -185,6 +204,10 @@ export function DailyRecordsView({
   )
 
   const filterUser = selectedUser === '__ALL__' ? null : selectedUser
+  const activeProfile = useMemo(
+    () => (filterUser ? findUserProfileByName(store.users, filterUser) : undefined),
+    [store.users, filterUser],
+  )
 
   const liveStats = useMemo(
     () => computeUserLiveRating(store.records, filterUser),
@@ -387,6 +410,12 @@ export function DailyRecordsView({
               )
             }
 
+            const hasCustomSound = Boolean(
+              u.soundConfig?.preset ||
+                (u.soundConfig?.customClips &&
+                  Object.keys(u.soundConfig.customClips).length > 0),
+            )
+
             return (
               <div
                 key={u.id}
@@ -399,9 +428,20 @@ export function DailyRecordsView({
                 <button
                   type="button"
                   onClick={() => onSelectUser(u.name)}
-                  className="px-3 py-1.5 text-xs sm:text-sm font-bold"
+                  className="inline-flex items-center gap-1.5 pl-2 pr-2.5 py-1.5 text-xs sm:text-sm font-bold"
                 >
-                  {u.name}
+                  <PlayerAvatar
+                    name={u.name}
+                    avatarDataUrl={u.avatarDataUrl}
+                    size="xs"
+                  />
+                  <span>{u.name}</span>
+                  {hasCustomSound && (
+                    <Music2
+                      className="h-3 w-3 text-amber-400 shrink-0"
+                      aria-label="已設定專屬音效"
+                    />
+                  )}
                 </button>
                 <button
                   type="button"
@@ -473,6 +513,19 @@ export function DailyRecordsView({
           </div>
         )}
       </section>
+
+      {/* Selected Player Personalization Card (Avatar Upload + Per-User Custom Sound) */}
+      {activeProfile && (
+        <UserProfilePersonalizationCard
+          key={activeProfile.id}
+          profile={activeProfile}
+          onUpdateAvatar={onUpdateAvatar}
+          onUpdateSoundPreset={onUpdateSoundPreset}
+          onSetCustomSoundClip={onSetCustomSoundClip}
+          onClearCustomSoundClip={onClearCustomSoundClip}
+          onClearAllCustomSounds={onClearAllCustomSounds}
+        />
+      )}
 
       {/* DARTSLIVE Live Rating Hero Card (Modeled after official Dashboard) */}
       <section className="rounded-2xl border border-slate-800 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 p-6 flex flex-col items-center text-center shadow-xl">

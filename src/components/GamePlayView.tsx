@@ -39,9 +39,11 @@ import { getZeroOnePPD, getZeroOnePPR } from '../game/zeroOneEngine'
 import { CricketMarkIcon } from './CricketMarkIcon'
 import { DeciderLegCard } from './DeciderLegCard'
 import { InteractiveDartboard } from './InteractiveDartboard'
+import { PlayerAvatar } from './PlayerAvatar'
 
 interface GamePlayViewProps {
   match: MatchState
+  playerAvatars?: Array<string | undefined>
   canUndo: boolean
   activeHit: DartHit | null
   hitPulseKey: number
@@ -705,9 +707,11 @@ function PracticeCabinetStage({ state }: { state: PracticeState }) {
 function CabinetBottomPlayerBar({
   leg,
   match,
+  playerAvatars,
 }: {
   leg: ActiveLegState
   match: MatchState
+  playerAvatars?: Array<string | undefined>
 }) {
   const isMultiLeg = match.legPlan.length > 1
   const count = leg.players.length
@@ -771,9 +775,19 @@ function CabinetBottomPlayerBar({
                     isRightAligned ? 'flex-row-reverse text-right' : ''
                   }`}
                 >
-                  <div className="h-9 w-9 sm:h-11 sm:w-11 shrink-0 rounded-md bg-slate-200 text-slate-900 flex items-center justify-center">
-                    <User className="h-5 w-5 sm:h-6 sm:w-6" />
-                  </div>
+                  {playerAvatars?.[idx] ? (
+                    <PlayerAvatar
+                      name={player.name}
+                      avatarDataUrl={playerAvatars[idx]}
+                      size="md"
+                      shape="rounded"
+                      className="h-9 w-9 sm:h-11 sm:w-11 border-2 border-white/25"
+                    />
+                  ) : (
+                    <div className="h-9 w-9 sm:h-11 sm:w-11 shrink-0 rounded-md bg-slate-200 text-slate-900 flex items-center justify-center">
+                      <User className="h-5 w-5 sm:h-6 sm:w-6" />
+                    </div>
+                  )}
                   <div className="min-w-0">
                     <div
                       className={`rounded-sm px-2.5 py-0.5 text-sm sm:text-base font-black tracking-wide truncate ${
@@ -824,6 +838,7 @@ function CabinetBottomPlayerBar({
 
 export function GamePlayView({
   match,
+  playerAvatars,
   canUndo,
   activeHit,
   hitPulseKey,
@@ -1122,6 +1137,17 @@ export function GamePlayView({
                     )}
                   </div>
 
+                  {playerAvatars?.[match.legWinnerIndex] && (
+                    <div className="flex justify-center">
+                      <PlayerAvatar
+                        name={match.config.players[match.legWinnerIndex] ?? ''}
+                        avatarDataUrl={playerAvatars[match.legWinnerIndex]}
+                        size="xl"
+                        className="ring-4 ring-amber-400/70 shadow-xl shadow-amber-500/25"
+                      />
+                    </div>
+                  )}
+
                   <h2 className="text-3xl sm:text-5xl font-black text-white">
                     🎉{' '}
                     {leg.kind === 'practice' &&
@@ -1185,7 +1211,11 @@ export function GamePlayView({
           </div>
 
           {/* Bottom Official DARTSLIVE Player Bar */}
-          <CabinetBottomPlayerBar leg={leg} match={match} />
+          <CabinetBottomPlayerBar
+            leg={leg}
+            match={match}
+            playerAvatars={playerAvatars}
+          />
         </section>
       )}
 

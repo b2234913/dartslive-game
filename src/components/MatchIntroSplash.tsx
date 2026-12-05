@@ -1,9 +1,11 @@
 import { Swords } from 'lucide-react'
 import type { UserLiveRatingStats } from '../storage/userRecords'
+import { PlayerAvatar } from './PlayerAvatar'
 import { RatingGauge } from './RatingGauge'
 
 export interface IntroSplashPlayer extends UserLiveRatingStats {
   tracked: boolean
+  avatarDataUrl?: string
 }
 
 interface MatchIntroSplashProps {
@@ -61,7 +63,12 @@ export function MatchIntroSplash({
               key={`${p.userName}-${idx}`}
               className="w-full rounded-2xl border border-slate-800 bg-slate-900/75 p-4 flex flex-col items-center gap-3"
             >
-              <div className="flex items-center gap-1.5 max-w-full">
+              <div className="flex items-center gap-2 max-w-full">
+                <PlayerAvatar
+                  name={p.userName}
+                  avatarDataUrl={p.tracked ? p.avatarDataUrl : undefined}
+                  size="sm"
+                />
                 <span className="text-sm sm:text-base font-black text-white truncate">
                   {p.userName}
                 </span>

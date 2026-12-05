@@ -68,14 +68,21 @@ import type { GameConfig, LegGameType, MatchState } from './game/types'
 import {
   addUserProfile,
   appendCompletedLegRecords,
+  clearAllUserCustomSounds,
+  clearUserCustomSoundClip,
   computeUserLiveRating,
   deleteSessionRecord,
   deleteUserProfile,
   ensureUserInStore,
+  findUserProfileByName,
   loadRecordsStore,
   recordPracticeRound,
   renameUserProfile,
   saveRecordsStore,
+  setUserCustomSoundClip,
+  trySaveRecordsStore,
+  updateUserAvatar,
+  updateUserSoundPreset,
   type UserRecordsStore,
 } from './storage/userRecords'
 import {
@@ -94,6 +101,8 @@ import {
   playHitSound,
   playRoundMoodStinger,
   playVictorySound,
+  preloadCustomSoundClips,
+  type SoundProfileOverride,
 } from './utils/sound'
 import {
   isWakeLockSupported,
@@ -180,6 +189,11 @@ export default function App() {
     () => loadRecordsStore().users[0]?.name ?? '__ALL__',
   )
 
+  const recordsStoreRef = useRef(recordsStore)
+  useEffect(() => {
+    recordsStoreRef.current = recordsStore
+  }, [recordsStore])
+
   const updateRecordsStore = useCallback(
     (updater: (prev: UserRecordsStore) => UserRecordsStore) => {
       setRecordsStore((prev) => {
@@ -187,6 +201,28 @@ export default function App() {
         saveRecordsStore(next)
         return next
       })
+    },
+    [],
+  )
+
+  const tryUpdateRecordsStore = useCallback(
+    (updater: (prev: UserRecordsStore) => UserRecordsStore): boolean => {
+      const next = updater(recordsStoreRef.current)
+      if (!trySaveRecordsStore(next)) {
+        return false
+      }
+      recordsStoreRef.current = next
+      setRecordsStore(next)
+      return true
+    },
+    [],
+  )
+
+  const getPlayerSoundProfile = useCallback(
+    (playerName?: string, tracked = true): SoundProfileOverride | undefined => {
+      if (!tracked || !playerName) return undefined
+      return findUserProfileByName(recordsStoreRef.current.users, playerName)
+        ?.soundConfig
     },
     [],
   )
@@ -215,11 +251,6 @@ export default function App() {
     pendingStartRef.current = pendingStartConfig
   }, [pendingStartConfig])
 
-  const recordsStoreRef = useRef(recordsStore)
-  useEffect(() => {
-    recordsStoreRef.current = recordsStore
-  }, [recordsStore])
-
   const soundEnabledRef = useRef(soundEnabled)
   useEffect(() => {
     soundEnabledRef.current = soundEnabled
@@ -237,10 +268,11 @@ export default function App() {
     if (introTimerRef.current !== null) {
       window.clearTimeout(introTimerRef.current)
     }
-    const records = recordsStoreRef.current.records
+    const { records, users } = recordsStoreRef.current
     const playerStats: IntroSplashPlayer[] = nextMatch.config.players.map(
       (name, idx) => {
         const tracked = nextMatch.config.playerTracked?.[idx] !== false
+        const profile = tracked ? findUserProfileByName(users, name) : undefined
         const base = tracked
           ? computeUserLiveRating(records, name)
           : {
@@ -256,7 +288,7 @@ export default function App() {
               cricketGamesCount: 0,
               totalDarts: 0,
             }
-        return { ...base, tracked }
+        return { ...base, tracked, avatarDataUrl: profile?.avatarDataUrl }
       },
     )
     const legTitle =
@@ -369,6 +401,21 @@ export default function App() {
           return ensureUserInStore(acc, name)
         }, prev),
       )
+      // Pre-decode any per-user custom SFX clips so the first dart plays with zero latency
+      const clipsToPreload: string[] = []
+      config.players.forEach((name, idx) => {
+        if (config.playerTracked?.[idx] === false) return
+        const profile = findUserProfileByName(recordsStoreRef.current.users, name)
+        const clips = profile?.soundConfig?.customClips
+        if (clips) {
+          for (const url of Object.values(clips)) {
+            if (url) clipsToPreload.push(url)
+          }
+        }
+      })
+      if (clipsToPreload.length > 0) {
+        preloadCustomSoundClips(clipsToPreload)
+      }
       const nextMatch = createMatchState(config)
       matchRef.current = nextMatch
       setMatch(nextMatch)
@@ -449,8 +496,13 @@ export default function App() {
         })
       }
 
+      const shooterIdx = current.activeLeg.currentPlayerIndex
+      const shooterName = current.activeLeg.players[shooterIdx]?.name
+      const shooterTracked = current.config.playerTracked?.[shooterIdx] !== false
+      const shooterSound = getPlayerSoundProfile(shooterName, shooterTracked)
+
       if (soundEnabledRef.current) {
-        playHitSound(hit)
+        playHitSound(hit, shooterSound)
       }
 
       if (effect.busted) {
@@ -521,15 +573,26 @@ export default function App() {
         }
       }
     },
-    [appendLog, dismissIntroSplash, showAwardBanner, updateRecordsStore],
+    [
+      appendLog,
+      dismissIntroSplash,
+      getPlayerSoundProfile,
+      showAwardBanner,
+      updateRecordsStore,
+    ],
   )
 
   const handleMatchNextPlayer = useCallback(() => {
     const current = matchRef.current
     if (!current) return
 
+    const activeIdx = current.activeLeg?.currentPlayerIndex ?? 0
+    const activePlayerName = current.activeLeg?.players[activeIdx]?.name
+    const activeTracked = current.config.playerTracked?.[activeIdx] !== false
+    const activeSound = getPlayerSoundProfile(activePlayerName, activeTracked)
+
     if (soundEnabledRef.current) {
-      playChangeSound()
+      playChangeSound(activeSound)
     }
 
     // Pressing physical CHANGE after winning a leg advances straight to the next leg!
@@ -570,7 +633,7 @@ export default function App() {
     setMatch(next)
     setActiveAward(null)
     setLastEvent(null)
-  }, [triggerMatchIntroSplash, updateRecordsStore])
+  }, [getPlayerSoundProfile, triggerMatchIntroSplash, updateRecordsStore])
 
   const handleMatchUndo = useCallback(() => {
     setUndoStack((prev) => {
@@ -672,9 +735,14 @@ export default function App() {
       setLastEvent(event)
       setHitPulseKey((k) => k + 1)
 
+      const practiceSoundProfile =
+        selectedUserRef.current !== '__ALL__'
+          ? getPlayerSoundProfile(selectedUserRef.current, true)
+          : undefined
+
       if (event.type === 'HIT') {
         if (soundEnabledRef.current) {
-          playHitSound(event.hit)
+          playHitSound(event.hit, practiceSoundProfile)
         }
         if (event.hit.ring !== 'MISS') {
           const key = getSegmentKey(event.hit.number, event.hit.ring)
@@ -734,7 +802,7 @@ export default function App() {
         )
       } else if (event.type === 'CHANGE_BUTTON') {
         if (soundEnabledRef.current) {
-          playChangeSound()
+          playChangeSound(practiceSoundProfile)
         }
         roundDartsRef.current = []
         setRoundDarts([])
@@ -757,6 +825,7 @@ export default function App() {
     [
       appendLog,
       applyDartToActiveMatch,
+      getPlayerSoundProfile,
       handleMatchNextPlayer,
       roundNumber,
       showAwardBanner,
@@ -1037,6 +1106,14 @@ export default function App() {
 
   const isInActiveGame = activeView === 'games' && match !== null
 
+  const matchPlayerAvatars = useMemo(() => {
+    if (!match) return []
+    return match.config.players.map((name, idx) => {
+      if (match.config.playerTracked?.[idx] === false) return undefined
+      return findUserProfileByName(recordsStore.users, name)?.avatarDataUrl
+    })
+  }, [match, recordsStore.users])
+
   return (
     <div
       className={`${
@@ -1284,6 +1361,7 @@ export default function App() {
           (match ? (
             <GamePlayView
               match={match}
+              playerAvatars={matchPlayerAvatars}
               canUndo={undoStack.length > 0}
               activeHit={activeHit}
               hitPulseKey={hitPulseKey}
@@ -1327,6 +1405,31 @@ export default function App() {
             }
             onDeleteUser={(userId) =>
               updateRecordsStore((prev) => deleteUserProfile(prev, userId))
+            }
+            onUpdateAvatar={(userId, avatarDataUrl) =>
+              tryUpdateRecordsStore((prev) =>
+                updateUserAvatar(prev, userId, avatarDataUrl),
+              )
+            }
+            onUpdateSoundPreset={(userId, preset) =>
+              tryUpdateRecordsStore((prev) =>
+                updateUserSoundPreset(prev, userId, preset),
+              )
+            }
+            onSetCustomSoundClip={(userId, slot, dataUrl) =>
+              tryUpdateRecordsStore((prev) =>
+                setUserCustomSoundClip(prev, userId, slot, dataUrl),
+              )
+            }
+            onClearCustomSoundClip={(userId, slot) =>
+              updateRecordsStore((prev) =>
+                clearUserCustomSoundClip(prev, userId, slot),
+              )
+            }
+            onClearAllCustomSounds={(userId) =>
+              updateRecordsStore((prev) =>
+                clearAllUserCustomSounds(prev, userId),
+              )
             }
             onDeleteRecord={(recordId) =>
               updateRecordsStore((prev) => deleteSessionRecord(prev, recordId))

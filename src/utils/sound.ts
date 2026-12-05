@@ -12,13 +12,96 @@ export type SoundSlot =
 
 export type SoundPreset = 'ding' | 'pew' | 'cyber'
 
+export interface SoundProfileOverride {
+  preset?: SoundPreset | null
+  customClips?: Partial<Record<SoundSlot, string>>
+}
+
+export const SOUND_PRESETS: Array<{
+  id: SoundPreset
+  name: string
+  shortName: string
+  desc: string
+}> = [
+  {
+    id: 'ding',
+    name: '叮叮叮 (清脆鈴響)',
+    shortName: '叮叮叮',
+    desc: '2倍「叮叮」、3倍「叮叮叮！」',
+  },
+  {
+    id: 'pew',
+    name: '啾啾啾 (街機雷射)',
+    shortName: '啾啾啾',
+    desc: '2倍「啾啾」、3倍「啾啾啾！」',
+  },
+  {
+    id: 'cyber',
+    name: '重低音衝擊',
+    shortName: '重低音衝擊',
+    desc: '2倍 / 3倍低音斬擊連發',
+  },
+]
+
+export const SOUND_SLOT_META: Array<{
+  slot: SoundSlot
+  title: string
+  subtitle: string
+  accent: string
+}> = [
+  {
+    slot: 'd_bull',
+    title: 'D-BULL (D50)',
+    subtitle: '內紅心 — 重低音爆發 + 雙八度電子和弦',
+    accent: 'text-rose-300 border-rose-500/40 bg-rose-500/10',
+  },
+  {
+    slot: 's_bull',
+    title: 'S-BULL (S50)',
+    subtitle: '外紅心 — 電能衝擊 + 明亮雙音環響',
+    accent: 'text-amber-300 border-amber-500/40 bg-amber-500/10',
+  },
+  {
+    slot: 'triple',
+    title: 'TRIPLE (三倍區)',
+    subtitle: '三倍 — 3 連擊遞增衝擊（叩！叩！轟！！）',
+    accent: 'text-cyan-300 border-cyan-500/40 bg-cyan-500/10',
+  },
+  {
+    slot: 'double',
+    title: 'DOUBLE (雙倍區)',
+    subtitle: '雙倍 — 2 連擊遞增衝擊（叩！叮！）',
+    accent: 'text-emerald-300 border-emerald-500/40 bg-emerald-500/10',
+  },
+  {
+    slot: 'single',
+    title: 'SINGLE (單倍區)',
+    subtitle: '單倍 — 俐落電子靶命中聲',
+    accent: 'text-slate-200 border-slate-700 bg-slate-800/70',
+  },
+  {
+    slot: 'miss',
+    title: 'MISS (脫靶)',
+    subtitle: '脫靶沉悶低音',
+    accent: 'text-slate-400 border-slate-700 bg-slate-900',
+  },
+  {
+    slot: 'change',
+    title: 'CHANGE (換人 / 下一輪過場)',
+    subtitle: '換人與換輪過場滑音 + 上揚電子提示音',
+    accent: 'text-indigo-300 border-indigo-500/40 bg-indigo-500/10',
+  },
+]
+
 const STORAGE_KEY = 'dartslive_custom_sounds_v1'
 const PRESET_STORAGE_KEY = 'dartslive_sound_preset_v1'
-const MAX_CLIP_BYTES = 512 * 1024 // 512 KB per custom hit SFX clip
+const MAX_CLIP_BYTES = 512 * 1024 // 512 KB per global custom hit SFX clip
+export const MAX_USER_CLIP_BYTES = 320 * 1024 // 320 KB per per-user custom SFX clip
 
 let audioCtx: AudioContext | null = null
 let masterCompressor: DynamicsCompressorNode | null = null
 const decodedCustomBuffers = new Map<SoundSlot, AudioBuffer>()
+const decodedDataUrlBuffers = new Map<string, AudioBuffer>()
 let customDataUrls: Partial<Record<SoundSlot, string>> = {}
 let customLoaded = false
 let currentPreset: SoundPreset | null = null
@@ -169,6 +252,91 @@ export function clearAllCustomSounds(): void {
   } catch {
     // Ignore storage error
   }
+}
+
+async function decodeDataUrlBuffer(
+  dataUrl: string,
+): Promise<AudioBuffer | null> {
+  const existing = decodedDataUrlBuffers.get(dataUrl)
+  if (existing) return existing
+  const engine = getAudioEngine()
+  if (!engine) return null
+  try {
+    const response = await fetch(dataUrl)
+    const arrayBuffer = await response.arrayBuffer()
+    const audioBuffer = await engine.ctx.decodeAudioData(arrayBuffer)
+    // Keep cache bounded
+    if (decodedDataUrlBuffers.size > 48) {
+      const oldest = decodedDataUrlBuffers.keys().next().value
+      if (oldest !== undefined) decodedDataUrlBuffers.delete(oldest)
+    }
+    decodedDataUrlBuffers.set(dataUrl, audioBuffer)
+    return audioBuffer
+  } catch {
+    return null
+  }
+}
+
+export async function decodeAndValidateAudioFile(
+  file: File,
+  maxBytes = MAX_USER_CLIP_BYTES,
+): Promise<{ ok: true; dataUrl: string } | { ok: false; error: string }> {
+  if (file.size > maxBytes) {
+    const maxKb = Math.round(maxBytes / 1024)
+    return {
+      ok: false,
+      error: `單一音效檔請小於 ${maxKb} KB（建議 0.5 ~ 2.5 秒短音效 MP3 / WAV）`,
+    }
+  }
+
+  let dataUrl: string
+  try {
+    dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = () => reject(new Error('讀取檔案失敗'))
+      reader.readAsDataURL(file)
+    })
+  } catch {
+    return { ok: false, error: '讀取音訊檔案失敗' }
+  }
+
+  const decoded = await decodeDataUrlBuffer(dataUrl)
+  if (!decoded) {
+    return { ok: false, error: '無法解碼此音訊格式，請使用 MP3 / WAV / OGG' }
+  }
+  return { ok: true, dataUrl }
+}
+
+export function preloadCustomSoundClips(dataUrls: string[]): void {
+  for (const url of dataUrls) {
+    if (url && !decodedDataUrlBuffers.has(url)) {
+      void decodeDataUrlBuffer(url)
+    }
+  }
+}
+
+function tryPlayCustomDataUrl(dataUrl: string): boolean {
+  const engine = getAudioEngine()
+  if (!engine) return false
+
+  const cached = decodedDataUrlBuffers.get(dataUrl)
+  if (cached) {
+    const src = engine.ctx.createBufferSource()
+    src.buffer = cached
+    src.connect(engine.dest)
+    src.start()
+    return true
+  }
+
+  void decodeDataUrlBuffer(dataUrl).then((buf) => {
+    if (!buf) return
+    const src = engine.ctx.createBufferSource()
+    src.buffer = buf
+    src.connect(engine.dest)
+    src.start()
+  })
+  return true
 }
 
 function tryPlayCustomSlot(slot: SoundSlot): boolean {
@@ -373,10 +541,30 @@ function playPewHit(
 
 // --- Presets ---
 
-export function playSlotSound(slot: SoundSlot, presetOverride?: SoundPreset): void {
-  if (!presetOverride && tryPlayCustomSlot(slot)) return
+export function playSlotSound(
+  slot: SoundSlot,
+  override?: SoundPreset | SoundProfileOverride,
+): void {
+  let preset: SoundPreset
 
-  const preset = presetOverride ?? getSoundPreset()
+  if (typeof override === 'string') {
+    preset = override
+  } else if (override) {
+    const userClip = override.customClips?.[slot]
+    if (userClip && tryPlayCustomDataUrl(userClip)) {
+      return
+    }
+    if (override.preset) {
+      preset = override.preset
+    } else {
+      // User follows global sound settings
+      if (tryPlayCustomSlot(slot)) return
+      preset = getSoundPreset()
+    }
+  } else {
+    if (tryPlayCustomSlot(slot)) return
+    preset = getSoundPreset()
+  }
 
   switch (slot) {
     case 'miss': {
@@ -600,12 +788,15 @@ export function hitToSoundSlot(hit: DartHit): SoundSlot {
   }
 }
 
-export function playHitSound(hit: DartHit): void {
-  playSlotSound(hitToSoundSlot(hit))
+export function playHitSound(
+  hit: DartHit,
+  profile?: SoundProfileOverride,
+): void {
+  playSlotSound(hitToSoundSlot(hit), profile)
 }
 
-export function playChangeSound(): void {
-  playSlotSound('change')
+export function playChangeSound(profile?: SoundProfileOverride): void {
+  playSlotSound('change', profile)
 }
 
 export function playBustSound(): void {
