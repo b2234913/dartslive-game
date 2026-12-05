@@ -42,6 +42,15 @@ export function buildLegPlan(config: GameConfig): LegPlanItem[] {
 
   // Match mode (3 Legs BO3 or 5 Legs BO5)
   const totalLegs = config.matchLength
+  if (
+    config.customLegPlan &&
+    config.customLegPlan.length === totalLegs
+  ) {
+    return config.customLegPlan.map((gameType, i) => ({
+      legNumber: i + 1,
+      gameType,
+    }))
+  }
   if (config.matchFormat === '01_only') {
     return Array.from({ length: totalLegs }, (_, i) => ({
       legNumber: i + 1,
@@ -138,7 +147,7 @@ export function createMatchState(config: GameConfig): MatchState {
   const legPlan = buildLegPlan(config)
   const totalLegs = legPlan.length
   const legsToWin = Math.floor(totalLegs / 2) + 1
-  const firstType = legPlan[0].gameType === 'choice' ? '01' : legPlan[0].gameType
+  const firstPlanned = legPlan[0].gameType
 
   return {
     config,
@@ -147,7 +156,10 @@ export function createMatchState(config: GameConfig): MatchState {
     currentLegIndex: 0,
     legWins: config.players.map(() => 0),
     legStarterIndex: 0,
-    activeLeg: createLegState(config, firstType, 0),
+    activeLeg:
+      firstPlanned === 'choice'
+        ? null
+        : createLegState(config, firstPlanned, 0),
     legWinnerIndex: null,
     matchWinnerIndex: null,
   }

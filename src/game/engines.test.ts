@@ -214,7 +214,7 @@ describe('3 Legs & 5 Legs Match Engine', () => {
     matchFormat: 'medley',
   }
 
-  it('builds official 3-leg and 5-leg Medley plans', () => {
+  it('builds official 3-leg and 5-leg Medley plans and respects customLegPlan', () => {
     expect(buildLegPlan(baseConfig).map((l) => l.gameType)).toEqual([
       '01',
       'cricket',
@@ -223,6 +223,25 @@ describe('3 Legs & 5 Legs Match Engine', () => {
     expect(
       buildLegPlan({ ...baseConfig, matchLength: 5 }).map((l) => l.gameType),
     ).toEqual(['01', 'cricket', 'cricket', '01', 'choice'])
+
+    const customCfg: GameConfig = {
+      ...baseConfig,
+      matchLength: 3,
+      customLegPlan: ['cricket', '01', 'cricket'],
+    }
+    expect(buildLegPlan(customCfg).map((l) => l.gameType)).toEqual([
+      'cricket',
+      '01',
+      'cricket',
+    ])
+    const customMatch = createMatchState(customCfg)
+    expect(customMatch.activeLeg?.kind).toBe('cricket')
+
+    const choiceFirst = createMatchState({
+      ...baseConfig,
+      customLegPlan: ['choice', '01', 'cricket'],
+    })
+    expect(choiceFirst.activeLeg).toBeNull()
   })
 
   it('runs a 3-Leg BO3 Medley through decider choice and crowns the winner at 2 legs', () => {

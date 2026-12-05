@@ -519,7 +519,9 @@ export default function App() {
       dismissTurnTransition()
       setLastEvent(null)
       setActiveView('games')
-      triggerMatchIntroSplash(nextMatch)
+      if (nextMatch.activeLeg) {
+        triggerMatchIntroSplash(nextMatch)
+      }
       appendLog(
         `[GAME] 開始新局：${
           config.mode === '01'

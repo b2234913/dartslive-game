@@ -6,6 +6,8 @@ import {
   PartyPopper,
   Play,
   Plus,
+  RefreshCw,
+  RotateCcw,
   Swords,
   Target,
   Trash2,
@@ -21,6 +23,7 @@ import type {
   CricketVariant,
   GameConfig,
   InOutRule,
+  LegGameType,
   MatchFormat,
   MatchLength,
   PartyMode,
@@ -174,6 +177,9 @@ export function GameLobby({
   const [cricketMaxRounds, setCricketMaxRounds] = useState<number>(20)
   const [matchLength, setMatchLength] = useState<MatchLength>(3)
   const [matchFormat, setMatchFormat] = useState<MatchFormat>('medley')
+  const [customLegPlan, setCustomLegPlan] = useState<Array<
+    LegGameType | 'choice'
+  > | null>(null)
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('count_up')
   const [partyMode, setPartyMode] = useState<PartyMode>('pirate_barrel')
 
@@ -197,11 +203,26 @@ export function GameLobby({
     cricketMaxRounds,
     matchLength,
     matchFormat,
+    customLegPlan:
+      customLegPlan && customLegPlan.length === matchLength
+        ? customLegPlan
+        : undefined,
     practiceMode,
     partyMode,
   }
 
   const legPreview = buildLegPlan(previewConfig)
+  const isCustomLegPlan =
+    customLegPlan !== null && customLegPlan.length === matchLength
+
+  const handleCycleLegGame = (legIdx: number) => {
+    const order: Array<LegGameType | 'choice'> = ['01', 'cricket', 'choice']
+    const base = legPreview.map((l) => l.gameType)
+    const cur = base[legIdx] ?? '01'
+    const next = order[(order.indexOf(cur) + 1) % order.length]
+    const updated = base.map((g, i) => (i === legIdx ? next : g))
+    setCustomLegPlan(updated)
+  }
 
   // Detect duplicate player names (case-insensitive) across all slots
   const { duplicateIndices, duplicateNames } = (() => {
@@ -559,7 +580,10 @@ export function GameLobby({
                     <button
                       key={len}
                       type="button"
-                      onClick={() => setMatchLength(len)}
+                      onClick={() => {
+                        setMatchLength(len)
+                        setCustomLegPlan(null)
+                      }}
                       className={`rounded-xl border px-4 py-2.5 text-sm font-bold transition ${
                         matchLength === len
                           ? 'border-amber-400 bg-amber-500/20 text-amber-200'
@@ -574,7 +598,7 @@ export function GameLobby({
 
               <div>
                 <div className="text-xs font-semibold text-slate-400 mb-2">
-                  對戰組合（Format）
+                  快速預設組合（Format）
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   {(
@@ -587,9 +611,12 @@ export function GameLobby({
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => setMatchFormat(opt.id)}
+                      onClick={() => {
+                        setMatchFormat(opt.id)
+                        setCustomLegPlan(null)
+                      }}
                       className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                        matchFormat === opt.id
+                        !isCustomLegPlan && matchFormat === opt.id
                           ? 'border-amber-400 bg-amber-500/20 text-amber-200'
                           : 'border-slate-700 bg-slate-950 text-slate-400 hover:text-white'
                       }`}
@@ -600,43 +627,73 @@ export function GameLobby({
                 </div>
               </div>
 
-              {/* Visual Leg Order Preview */}
-              <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3">
-                <div className="text-[11px] font-semibold text-slate-400 mb-2">
-                  局數順序預覽（每局輪流先攻）
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {legPreview.map((leg) => (
-                    <span
-                      key={leg.legNumber}
-                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-mono text-slate-200"
-                    >
-                      L{leg.legNumber}:{' '}
-                      <strong
-                        className={
-                          leg.gameType === '01'
-                            ? 'text-cyan-300'
-                            : leg.gameType === 'cricket'
-                              ? 'text-emerald-300'
-                              : 'text-amber-300'
-                        }
-                      >
-                        {leg.gameType === '01'
-                          ? zeroOneStart
-                          : leg.gameType === 'cricket'
-                            ? 'CRICKET'
-                            : 'CHOICE'}
-                      </strong>
+              {/* Interactive Customizable Leg Order Preview */}
+              <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-semibold text-slate-300">
+                      局數順序預覽（每局輪流先攻 • 點擊可客製化每局項目）
                     </span>
-                  ))}
+                    {isCustomLegPlan && (
+                      <span className="rounded-full bg-amber-400/20 border border-amber-400/40 px-2 py-0.5 text-[10px] font-black text-amber-300">
+                        自訂賽程
+                      </span>
+                    )}
+                  </div>
+                  {isCustomLegPlan && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomLegPlan(null)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] font-semibold text-slate-300 hover:text-white transition"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      恢復預設
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                  {legPreview.map((leg, idx) => {
+                    const cls =
+                      leg.gameType === '01'
+                        ? 'border-cyan-500/45 bg-cyan-500/10 text-cyan-200 hover:border-cyan-400'
+                        : leg.gameType === 'cricket'
+                          ? 'border-emerald-500/45 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400'
+                          : 'border-amber-400/55 bg-amber-500/15 text-amber-200 hover:border-amber-300'
+
+                    return (
+                      <button
+                        key={leg.legNumber}
+                        type="button"
+                        onClick={() => handleCycleLegGame(idx)}
+                        className={`group rounded-xl border px-2.5 py-2 text-left transition active:scale-95 ${cls}`}
+                        title="點擊切換此局項目（01 / CRICKET / CHOICE 自選）"
+                      >
+                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                          <span>LEG {leg.legNumber}</span>
+                          <RefreshCw className="h-3 w-3 opacity-60 group-hover:opacity-100 group-hover:rotate-90 transition" />
+                        </div>
+                        <div className="mt-0.5 text-sm font-black font-mono tracking-tight">
+                          {leg.gameType === '01'
+                            ? zeroOneStart
+                            : leg.gameType === 'cricket'
+                              ? 'CRICKET'
+                              : 'CHOICE'}
+                        </div>
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
             </div>
           )}
 
-          {/* 01 Settings (shown for 01 mode, or Match modes that include 01) */}
+          {/* 01 Settings (shown for 01 mode, or Match plans containing 01 / choice) */}
           {(mode === '01' ||
-            (mode === 'match' && matchFormat !== 'cricket_only')) && (
+            (mode === 'match' &&
+              legPreview.some(
+                (l) => l.gameType === '01' || l.gameType === 'choice',
+              ))) && (
             <div className="space-y-4">
               <div>
                 <div className="text-xs font-semibold text-slate-400 mb-2">
@@ -771,7 +828,10 @@ export function GameLobby({
 
           {/* Cricket Settings */}
           {(mode === 'cricket' ||
-            (mode === 'match' && matchFormat !== '01_only')) && (
+            (mode === 'match' &&
+              legPreview.some(
+                (l) => l.gameType === 'cricket' || l.gameType === 'choice',
+              ))) && (
             <div
               className={`space-y-3.5 ${
                 mode === 'match' ? 'pt-4 border-t border-slate-800' : ''

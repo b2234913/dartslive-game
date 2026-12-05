@@ -38,6 +38,8 @@ export interface GameConfig {
   // Match settings
   matchLength: MatchLength
   matchFormat: MatchFormat
+  /** Optional per-leg custom game sequence (overrides matchFormat when length matches matchLength) */
+  customLegPlan?: Array<LegGameType | 'choice'>
   // Practice settings
   practiceMode?: PracticeMode
   // Party settings

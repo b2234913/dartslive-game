@@ -90,6 +90,7 @@ export function DeciderLegCard({
 
   const otherPlayerIdx = corkWinnerIdx === 0 ? 1 : 0
   const secondCorkIdx = (coinWinnerIdx + 1) % players.length
+  const isFinalDecider = match.currentLegIndex === match.legPlan.length - 1
 
   return (
     <div className="rounded-3xl border-2 border-amber-400/70 bg-gradient-to-br from-amber-500/15 via-slate-900 to-slate-950 p-5 sm:p-8 text-center space-y-6 shadow-2xl shadow-amber-500/15">
@@ -97,7 +98,9 @@ export function DeciderLegCard({
       <div className="flex flex-col items-center gap-2.5">
         <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/50 bg-amber-400/15 px-3.5 py-1 text-xs font-black tracking-wider text-amber-200">
           <Swords className="h-4 w-4" />
-          FINAL DECIDER LEG • LEG {match.currentLegIndex + 1}
+          {isFinalDecider
+            ? `FINAL DECIDER LEG • LEG ${match.currentLegIndex + 1}`
+            : `CHOICE LEG • LEG ${match.currentLegIndex + 1} / ${match.legPlan.length}`}
         </div>
 
         <div className="flex items-center gap-2 text-[11px] font-bold">
