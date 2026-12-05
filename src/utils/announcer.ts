@@ -300,6 +300,24 @@ export function announceBust(enabled: boolean): void {
   speakSegments([{ text: 'Bust', pitch: UNIFIED_VOICE_PITCH, rate: 0.96 }])
 }
 
+export function buildYouRequireSpeech(remainingScore: number): string {
+  return `You require ${numberToEnglishWords(remainingScore)}`
+}
+
+export function announceYouRequire(
+  remainingScore: number,
+  enabled: boolean,
+): void {
+  if (!enabled || remainingScore <= 0) return
+  speakSegments([
+    {
+      text: buildYouRequireSpeech(remainingScore),
+      pitch: UNIFIED_VOICE_PITCH,
+      rate: 0.98,
+    },
+  ])
+}
+
 export function announceGameShot(matchWon: boolean, enabled: boolean): void {
   if (!enabled) return
   speakSegments([

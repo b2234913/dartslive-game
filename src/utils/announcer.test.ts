@@ -3,6 +3,7 @@ import { createDartHit } from '../board/dartsliveProtocol'
 import { evaluateRoundAward } from '../game/awards'
 import {
   buildRoundSpeechSegments,
+  buildYouRequireSpeech,
   getEmotionTone,
   numberToEnglishWords,
   UNIFIED_VOICE_PITCH,
@@ -92,5 +93,12 @@ describe('English 3-dart result announcer', () => {
     expect(buildRoundSpeechSegments(180, ton80).map((s) => s.text)).toEqual([
       'Ton eighty',
     ])
+  })
+
+  it('formats checkout callouts in English words ("You require ...")', () => {
+    expect(buildYouRequireSpeech(40)).toBe('You require forty')
+    expect(buildYouRequireSpeech(50)).toBe('You require fifty')
+    expect(buildYouRequireSpeech(120)).toBe('You require one hundred twenty')
+    expect(buildYouRequireSpeech(170)).toBe('You require one hundred seventy')
   })
 })

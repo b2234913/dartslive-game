@@ -55,6 +55,7 @@ import {
 } from './components/MatchIntroSplash'
 import { SoundSettingsModal } from './components/SoundSettingsModal'
 import { evaluateRoundAward, type DartAward } from './game/awards'
+import { getCheckoutSuggestion } from './game/checkout'
 import {
   advanceMatchTurn,
   applyMatchDart,
@@ -95,6 +96,7 @@ import {
   announceBust,
   announceGameShot,
   announceRoundResult,
+  announceYouRequire,
   initSpeechVoices,
   isSpeechSupported,
   speakEnglish,
@@ -317,6 +319,7 @@ export default function App() {
   const [turnTransition, setTurnTransition] =
     useState<TurnTransitionInfo | null>(null)
   const turnTransitionTimerRef = useRef<number | null>(null)
+  const requireAnnounceTimerRef = useRef<number | null>(null)
 
   const pendingStartRef = useRef(pendingStartConfig)
   useEffect(() => {
@@ -340,6 +343,10 @@ export default function App() {
     if (turnTransitionTimerRef.current !== null) {
       window.clearTimeout(turnTransitionTimerRef.current)
       turnTransitionTimerRef.current = null
+    }
+    if (requireAnnounceTimerRef.current !== null) {
+      window.clearTimeout(requireAnnounceTimerRef.current)
+      requireAnnounceTimerRef.current = null
     }
     setTurnTransition(null)
   }, [])
@@ -801,6 +808,33 @@ export default function App() {
         isFinalRound,
         isSolo: nextLeg.players.length === 1,
       })
+
+      // Pro darts referee callout: when a 01 player starts their turn within checkout range,
+      // announce "You require <score>" in English right after the turn-change sound!
+      if (requireAnnounceTimerRef.current !== null) {
+        window.clearTimeout(requireAnnounceTimerRef.current)
+        requireAnnounceTimerRef.current = null
+      }
+      if (nextLeg.kind === '01') {
+        const nextZeroOnePlayer = nextLeg.players[nextIdx]
+        const checkoutRoute =
+          nextZeroOnePlayer && nextZeroOnePlayer.hasEntered
+            ? getCheckoutSuggestion(
+                nextZeroOnePlayer.score,
+                3,
+                nextLeg.outRule,
+                nextLeg.fatBull,
+              )
+            : null
+        if (checkoutRoute) {
+          const requireScore = nextZeroOnePlayer.score
+          const delayMs = isFinalRound ? 980 : 420
+          requireAnnounceTimerRef.current = window.setTimeout(() => {
+            requireAnnounceTimerRef.current = null
+            announceYouRequire(requireScore, voiceEnabledRef.current)
+          }, delayMs)
+        }
+      }
     }
     setUndoStack((prev) => [...prev.slice(-39), current])
     matchRef.current = next
