@@ -218,6 +218,39 @@ export function deleteUserProfile(
   }
 }
 
+export function renameUserProfile(
+  store: UserRecordsStore,
+  userId: string,
+  rawNewName: string,
+): UserRecordsStore {
+  const newName = rawNewName.trim()
+  if (!newName) return store
+
+  const target = store.users.find((u) => u.id === userId)
+  if (!target) return store
+
+  // Prevent duplicate names (case-insensitive)
+  if (
+    store.users.some(
+      (u) => u.id !== userId && u.name.toLowerCase() === newName.toLowerCase(),
+    )
+  ) {
+    return store
+  }
+
+  const oldNameLower = target.name.toLowerCase()
+  return {
+    users: store.users.map((u) =>
+      u.id === userId ? { ...u, name: newName } : u,
+    ),
+    records: store.records.map((r) =>
+      r.userName.toLowerCase() === oldNameLower
+        ? { ...r, userName: newName }
+        : r,
+    ),
+  }
+}
+
 export function deleteSessionRecord(
   store: UserRecordsStore,
   recordId: string,

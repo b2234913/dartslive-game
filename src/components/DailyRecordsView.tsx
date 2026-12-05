@@ -1,15 +1,18 @@
 import {
   Calendar,
+  Check,
   ChevronLeft,
   ChevronRight,
   Download,
   Flame,
+  Pencil,
   Plus,
   Target,
   Trash2,
   Trophy,
   Upload,
   User,
+  X,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { AwardId } from '../game/awards'
@@ -29,6 +32,7 @@ interface DailyRecordsViewProps {
   selectedUser: string
   onSelectUser: (name: string) => void
   onAddUser: (name: string) => void
+  onRenameUser: (userId: string, newName: string) => void
   onDeleteUser: (userId: string) => void
   onDeleteRecord: (recordId: string) => void
   onImportStore: (imported: UserRecordsStore) => void
@@ -160,11 +164,14 @@ export function DailyRecordsView({
   selectedUser,
   onSelectUser,
   onAddUser,
+  onRenameUser,
   onDeleteUser,
   onDeleteRecord,
   onImportStore,
 }: DailyRecordsViewProps) {
   const [newUserName, setNewUserName] = useState('')
+  const [editingUserId, setEditingUserId] = useState<string | null>(null)
+  const [editingName, setEditingName] = useState('')
   const [importMsg, setImportMsg] = useState<string | null>(null)
   const [todayKey] = useState(() => toLocalDateKey())
   const [selectedDateKey, setSelectedDateKey] = useState<string>(() =>
@@ -286,7 +293,7 @@ export function DailyRecordsView({
           <div className="flex items-center gap-2">
             <User className="h-4 w-4 text-cyan-400" />
             <h2 className="text-sm font-bold text-white uppercase tracking-wider">
-              玩家檔案（User Rating）
+              玩家管理與數據檔案
             </h2>
             {streakDays > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full border border-orange-400/40 bg-orange-500/15 px-2.5 py-0.5 text-xs font-bold text-orange-300">
@@ -321,10 +328,65 @@ export function DailyRecordsView({
           </div>
         </div>
 
-        {/* User Pills + Add User */}
+        {/* User Pills (select / rename / delete) + Add User */}
         <div className="flex flex-wrap items-center gap-2">
           {store.users.map((u) => {
             const active = selectedUser === u.name
+            const isEditing = editingUserId === u.id
+
+            if (isEditing) {
+              return (
+                <div
+                  key={u.id}
+                  className="inline-flex items-center gap-1 rounded-xl border border-cyan-400 bg-slate-950 px-2 py-1"
+                >
+                  <input
+                    type="text"
+                    value={editingName}
+                    onChange={(e) => setEditingName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        const trimmed = editingName.trim()
+                        if (trimmed) {
+                          onRenameUser(u.id, trimmed)
+                          if (selectedUser === u.name) onSelectUser(trimmed)
+                        }
+                        setEditingUserId(null)
+                      } else if (e.key === 'Escape') {
+                        setEditingUserId(null)
+                      }
+                    }}
+                    maxLength={16}
+                    autoFocus
+                    className="w-24 bg-transparent text-xs sm:text-sm font-bold text-white focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const trimmed = editingName.trim()
+                      if (trimmed) {
+                        onRenameUser(u.id, trimmed)
+                        if (selectedUser === u.name) onSelectUser(trimmed)
+                      }
+                      setEditingUserId(null)
+                    }}
+                    className="p-0.5 text-emerald-400 hover:text-emerald-300"
+                    title="確認改名"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingUserId(null)}
+                    className="p-0.5 text-slate-500 hover:text-slate-300"
+                    title="取消"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )
+            }
+
             return (
               <div
                 key={u.id}
@@ -340,6 +402,17 @@ export function DailyRecordsView({
                   className="px-3 py-1.5 text-xs sm:text-sm font-bold"
                 >
                   {u.name}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingUserId(u.id)
+                    setEditingName(u.name)
+                  }}
+                  className="pr-1.5 text-slate-500 hover:text-cyan-300 transition"
+                  title="修改玩家名稱"
+                >
+                  <Pencil className="h-3 w-3" />
                 </button>
                 <button
                   type="button"

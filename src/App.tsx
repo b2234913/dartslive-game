@@ -73,6 +73,7 @@ import {
   ensureUserInStore,
   loadRecordsStore,
   recordPracticeRound,
+  renameUserProfile,
   saveRecordsStore,
   type UserRecordsStore,
 } from './storage/userRecords'
@@ -1039,7 +1040,7 @@ export default function App() {
                 }`}
               >
                 <BarChart3 className="h-3.5 w-3.5" />
-                練鏢紀錄
+                玩家數據
               </button>
               <button
                 type="button"
@@ -1217,10 +1218,7 @@ export default function App() {
             <GameLobby
               defaultFatBull={fatBull}
               savedUsers={recordsStore.users}
-              onAddSavedUser={(name) => {
-                updateRecordsStore((prev) => addUserProfile(prev, name))
-                setSelectedUser(name)
-              }}
+              onManageUsers={() => setActiveView('records')}
               onStartGame={handleStartGame}
             />
           ))}
@@ -1233,6 +1231,11 @@ export default function App() {
             onSelectUser={setSelectedUser}
             onAddUser={(name) =>
               updateRecordsStore((prev) => addUserProfile(prev, name))
+            }
+            onRenameUser={(userId, newName) =>
+              updateRecordsStore((prev) =>
+                renameUserProfile(prev, userId, newName),
+              )
             }
             onDeleteUser={(userId) =>
               updateRecordsStore((prev) => deleteUserProfile(prev, userId))
