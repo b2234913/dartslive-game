@@ -1,12 +1,10 @@
 {
-  "id": "./",
   "name": "DARTSLIVE Home Web",
   "short_name": "DARTSLIVE",
   "description": "DARTSLIVE Home 藍牙電子靶連線、01 / Cricket / Match 對戰計分與每日數據平台",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "display_override": ["window-controls-overlay", "standalone"],
   "background_color": "#090d16",
   "theme_color": "#090d16",
   "orientation": "any",
@@ -29,6 +27,22 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "./screenshots/desktop-wide.png",
+      "sizes": "1280x720",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "DARTSLIVE Home 桌面全螢幕對戰畫面"
+    },
+    {
+      "src": "./screenshots/mobile-narrow.png",
+      "sizes": "720x1280",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "DARTSLIVE Home 手機與平板對戰畫面"
     }
   ]
 }

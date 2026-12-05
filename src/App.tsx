@@ -106,6 +106,12 @@ import {
   type SoundProfileOverride,
 } from './utils/sound'
 import {
+  getDeferredInstallPrompt,
+  isRunningStandalone,
+  subscribePwaInstall,
+  triggerNativeInstallPrompt,
+} from './utils/pwa'
+import {
   isWakeLockSupported,
   ScreenWakeLockManager,
 } from './utils/wakeLock'
@@ -114,11 +120,6 @@ interface LogEntry {
   id: number
   time: string
   message: string
-}
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
 }
 
 type AppView = 'games' | 'records' | 'board'
@@ -178,31 +179,27 @@ export default function App() {
     loadWakeLockPreference(),
   )
   const [wakeLockActive, setWakeLockActive] = useState(false)
-  const [installPromptEvent, setInstallPromptEvent] =
-    useState<BeforeInstallPromptEvent | null>(null)
+  const [isStandalone, setIsStandalone] = useState<boolean>(() =>
+    isRunningStandalone(),
+  )
+  const [canNativeInstall, setCanNativeInstall] = useState<boolean>(
+    () => getDeferredInstallPrompt() !== null,
+  )
+  const [installGuideOpen, setInstallGuideOpen] = useState(false)
 
   useEffect(() => {
-    const onBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault()
-      setInstallPromptEvent(e as BeforeInstallPromptEvent)
-    }
-    const onAppInstalled = () => {
-      setInstallPromptEvent(null)
-    }
-    window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt)
-    window.addEventListener('appinstalled', onAppInstalled)
-    return () => {
-      window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt)
-      window.removeEventListener('appinstalled', onAppInstalled)
-    }
+    return subscribePwaInstall(() => {
+      setCanNativeInstall(getDeferredInstallPrompt() !== null)
+      setIsStandalone(isRunningStandalone())
+    })
   }, [])
 
   const handleInstallApp = async () => {
-    if (!installPromptEvent) return
-    await installPromptEvent.prompt()
-    const choice = await installPromptEvent.userChoice
-    if (choice.outcome === 'accepted') {
-      setInstallPromptEvent(null)
+    const result = await triggerNativeInstallPrompt()
+    if (result === 'unavailable') {
+      setInstallGuideOpen(true)
+    } else if (result === 'accepted') {
+      setInstallGuideOpen(false)
     }
   }
   const [autoAdvanceSec, setAutoAdvanceSec] = useState<number>(() =>
@@ -1193,6 +1190,86 @@ export default function App() {
         onClose={() => setSoundModalOpen(false)}
       />
 
+      {/* PWA Install Guide Modal (fallback when browser native prompt isn't directly triggered) */}
+      {installGuideOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4"
+          onClick={() => setInstallGuideOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-slate-700 bg-slate-900 p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Download className="h-5 w-5 text-emerald-400" />
+                <h3 className="text-base font-black text-white">
+                  安裝 DARTSLIVE Home 應用程式
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInstallGuideOpen(false)}
+                className="rounded-lg px-2 py-1 text-xs font-bold text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                關閉
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs sm:text-sm text-slate-300 leading-relaxed">
+              <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3 space-y-1">
+                <div className="font-bold text-cyan-300">
+                  💻 電腦版 Edge / Chrome
+                </div>
+                <p>
+                  點擊網址列最右側的 <strong>「安裝應用程式」圖示</strong>，或點瀏覽器右上角選單（<code>⋯</code> / <code>⋮</code>）→ <strong>應用程式</strong> → <strong>將此網站安裝為應用程式</strong>。
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3 space-y-1">
+                <div className="font-bold text-emerald-300">
+                  📱 Android 手機 / 平板 Chrome
+                </div>
+                <p>
+                  點擊右上角 <code>⋮</code> 選單 → 選擇 <strong>「安裝應用程式」</strong> 或 <strong>「加到主畫面」</strong>，開啟即全螢幕無網址列。
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3 space-y-1">
+                <div className="font-bold text-amber-300">
+                  🍎 iPhone / iPad Safari
+                </div>
+                <p>
+                  點擊底部 <strong>分享圖示</strong> → 選擇 <strong>「加入主畫面」</strong>。
+                </p>
+              </div>
+
+              <p className="text-[11px] text-slate-400">
+                💡 若剛部署完尚未出現網址列安裝圖示，請點下方「強制重整」載入最新 Service Worker 與 Manifest。
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-4 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/25 transition"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                重新整理頁面
+              </button>
+              <button
+                type="button"
+                onClick={() => setInstallGuideOpen(false)}
+                className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-bold text-white hover:bg-slate-700 transition"
+              >
+                知道了
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top Navbar (hidden during active gameplay for clean full-screen arcade cabinet look) */}
       {!isInActiveGame && (
         <header className="shrink-0 sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
@@ -1244,11 +1321,15 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {installPromptEvent && (
+            {!isStandalone && (
               <button
                 type="button"
                 onClick={() => void handleInstallApp()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30 active:scale-95 transition shadow-sm shadow-emerald-500/15"
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold active:scale-95 transition ${
+                  canNativeInstall
+                    ? 'border-emerald-400/60 bg-emerald-500/25 text-emerald-100 hover:bg-emerald-500/35 shadow-sm shadow-emerald-500/20'
+                    : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200'
+                }`}
                 title="安裝成獨立桌面 / 手機應用程式（全螢幕無網址列）"
               >
                 <Download className="h-3.5 w-3.5 text-emerald-300" />
