@@ -67,6 +67,10 @@ import {
   selectDeciderLegGame,
   startNextLeg,
 } from './game/matchEngine'
+import {
+  getPartyModeChineseName,
+  getPartyModeTitle,
+} from './game/partyEngine'
 import { getPracticeModeTitle } from './game/practiceEngine'
 import type { GameConfig, LegGameType, MatchState } from './game/types'
 import {
@@ -99,8 +103,10 @@ import {
 } from './utils/announcer'
 import {
   playAwardFanfare,
+  playBrickSmashSound,
   playBustSound,
   playChangeSound,
+  playExplosionSound,
   playFinalRoundSound,
   playGameStartSound,
   playHitSound,
@@ -371,9 +377,11 @@ export default function App() {
         ? `${nextMatch.activeLeg.startScore} GAME`
         : nextMatch.activeLeg?.kind === 'cricket'
           ? 'CRICKET'
-          : nextMatch.activeLeg?.kind === 'practice'
-            ? getPracticeModeTitle(nextMatch.activeLeg.practiceMode)
-            : 'MATCH'
+          : nextMatch.activeLeg?.kind === 'party'
+            ? getPartyModeTitle(nextMatch.activeLeg.partyMode)
+            : nextMatch.activeLeg?.kind === 'practice'
+              ? getPracticeModeTitle(nextMatch.activeLeg.practiceMode)
+              : 'MATCH'
     const subtitle =
       nextMatch.legPlan.length > 1
         ? `LEG ${nextMatch.currentLegIndex + 1} / ${nextMatch.legPlan.length} • LIVE PLAYER STATS`
@@ -511,7 +519,9 @@ export default function App() {
               ? `CRICKET (${config.cricketVariant})`
               : config.mode === 'practice'
                 ? getPracticeModeTitle(config.practiceMode ?? 'count_up')
-                : `${config.matchLength} LEGS MATCH (${config.matchFormat})`
+                : config.mode === 'party'
+                  ? getPartyModeChineseName(config.partyMode ?? 'pirate_barrel')
+                  : `${config.matchLength} LEGS MATCH (${config.matchFormat})`
         } — 玩家：${config.players.join(', ')}`,
       )
     },
@@ -589,6 +599,25 @@ export default function App() {
 
       if (soundEnabledRef.current) {
         playHitSound(hit, shooterSound)
+      }
+
+      // Party game special explosion / brick-smash / territory-steal SFX
+      if (nextMatch.activeLeg?.kind === 'party') {
+        if (nextMatch.activeLeg.triggeredBoom) {
+          if (soundEnabledRef.current) {
+            playExplosionSound()
+          }
+          if (voiceEnabledRef.current) {
+            speakEnglish('Boom!')
+          }
+          appendLog(
+            `[PARTY] 💥 ${nextMatch.activeLeg.lastActionBanner ?? 'BOOM!'}`,
+          )
+          return
+        }
+        if (nextMatch.activeLeg.triggeredSmash && soundEnabledRef.current) {
+          playBrickSmashSound()
+        }
       }
 
       if (effect.busted) {

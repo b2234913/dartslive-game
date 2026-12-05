@@ -2,6 +2,7 @@ import {
   Crosshair,
   Flame,
   Music2,
+  PartyPopper,
   Play,
   Plus,
   Swords,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { buildLegPlan } from '../game/matchEngine'
+import { getPartyModeChineseName } from '../game/partyEngine'
 import { getPracticeModeTitle } from '../game/practiceEngine'
 import type {
   CricketVariant,
@@ -20,6 +22,7 @@ import type {
   InOutRule,
   MatchFormat,
   MatchLength,
+  PartyMode,
   PracticeMode,
   ZeroOneStartScore,
 } from '../game/types'
@@ -79,6 +82,48 @@ const PRACTICE_MODES: Array<{
   },
 ]
 
+const PARTY_MODES: Array<{
+  id: PartyMode
+  emoji: string
+  title: string
+  enTitle: string
+  tag: string
+  desc: string
+}> = [
+  {
+    id: 'pirate_barrel',
+    emoji: '🏴‍☠️',
+    title: '海盜船危機一髮',
+    enTitle: 'PIRATE SHIP',
+    tag: '踩雷爆船 • 1-4人',
+    desc: '1~20 藏著 1 個神秘海盜機關！安全孔插劍得分、射 BULL 排除安全孔逼死下家，踩到機關海盜噴飛立刻出局！',
+  },
+  {
+    id: 'brick_breaker',
+    emoji: '🧱',
+    title: '霓虹射磚塊',
+    enTitle: 'BRICK BREAKER',
+    tag: '10 ROUNDS • 擊破磚牆',
+    desc: '20 塊 3 HP 磚牆，單/雙/三倍各扣 1/2/3 HP、擊碎加贈 200 分；射中紅心發動雷射隨機轟炸 3 塊磚！',
+  },
+  {
+    id: 'territory',
+    emoji: '🚩',
+    title: '搶地盤大作戰',
+    enTitle: 'TERRITORY WAR',
+    tag: '8 ROUNDS • 占地奪城',
+    desc: '射中號碼立刻插旗佔領（倍率＝護盾），高倍率可直接搶走對手地盤！射內紅心還能額外掠奪敵方 1 塊領地！',
+  },
+  {
+    id: 'bomb_panic',
+    emoji: '💣',
+    title: '定時爆彈傳遞',
+    enTitle: 'BOMB PANIC',
+    tag: '心臟病 • 爆彈倒數',
+    desc: '每鏢得分都會累積炸彈壓力（臨界值隱藏在 220~320）！射紅心可冷凍降溫、MISS 反罰 +25，誰引爆誰出局！',
+  },
+]
+
 function buildInitialPlayerSlots(savedUsers: UserProfile[]): LobbyPlayerSlot[] {
   const last = loadLastLobbyPlayers()
   if (last && last.length > 0) {
@@ -129,6 +174,7 @@ export function GameLobby({
   const [matchLength, setMatchLength] = useState<MatchLength>(3)
   const [matchFormat, setMatchFormat] = useState<MatchFormat>('medley')
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('count_up')
+  const [partyMode, setPartyMode] = useState<PartyMode>('pirate_barrel')
 
   const effectiveSlots: LobbyPlayerSlot[] =
     mode === 'match' && players.length < 2
@@ -151,6 +197,7 @@ export function GameLobby({
     matchLength,
     matchFormat,
     practiceMode,
+    partyMode,
   }
 
   const legPreview = buildLegPlan(previewConfig)
@@ -219,7 +266,7 @@ export function GameLobby({
   return (
     <div className="space-y-5">
       {/* Mode Selector Hero Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <button
           type="button"
           onClick={() => handleModeChange('01')}
@@ -319,6 +366,31 @@ export function GameLobby({
             Count-Up、Cricket Count-Up、Shoot Out、Half-It、繞靶
           </p>
         </button>
+
+        <button
+          type="button"
+          onClick={() => handleModeChange('party')}
+          className={`col-span-2 sm:col-span-1 rounded-2xl border-2 p-4 sm:p-5 text-left transition ${
+            mode === 'party'
+              ? 'border-fuchsia-400 bg-gradient-to-br from-fuchsia-500/25 via-pink-600/15 to-slate-900 shadow-lg shadow-fuchsia-500/20'
+              : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-1">
+            <div className="h-9 w-9 rounded-xl bg-fuchsia-500/20 border border-fuchsia-400/40 flex items-center justify-center text-fuchsia-300">
+              <PartyPopper className="h-5 w-5" />
+            </div>
+            <span className="rounded-full bg-fuchsia-500/15 px-2 py-0.5 text-[10px] font-bold text-fuchsia-300">
+              4 種派對
+            </span>
+          </div>
+          <h2 className="mt-3 text-lg sm:text-xl font-black tracking-tight text-white">
+            PARTY 派對
+          </h2>
+          <p className="mt-1 text-xs text-slate-400">
+            海盜船、射磚塊、搶地盤、爆彈傳遞趣味對戰
+          </p>
+        </button>
       </div>
 
       {/* Settings & Players Panel */}
@@ -326,8 +398,60 @@ export function GameLobby({
         {/* Left: Game Rules */}
         <section className="lg:col-span-7 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-5">
           <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-            {mode === 'practice' ? '選擇練習項目' : '遊戲規則設定'}
+            {mode === 'practice'
+              ? '選擇練習項目'
+              : mode === 'party'
+                ? '選擇派對趣味遊戲（不影響正式 Rating）'
+                : '遊戲規則設定'}
           </h3>
+
+          {/* Party Modes Selector */}
+          {mode === 'party' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {PARTY_MODES.map((pm) => {
+                  const selected = partyMode === pm.id
+                  return (
+                    <button
+                      key={pm.id}
+                      type="button"
+                      onClick={() => setPartyMode(pm.id)}
+                      className={`rounded-2xl border-2 p-4 text-left transition ${
+                        selected
+                          ? 'border-fuchsia-400 bg-fuchsia-500/15 shadow-lg shadow-fuchsia-500/15'
+                          : 'border-slate-800 bg-slate-950/75 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-2xl leading-none">
+                            {pm.emoji}
+                          </span>
+                          <div>
+                            <div className="text-sm font-black text-white leading-tight">
+                              {pm.title}
+                            </div>
+                            <div className="text-[10px] font-mono font-bold text-fuchsia-300/80">
+                              {pm.enTitle}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="shrink-0 rounded-md bg-fuchsia-500/15 border border-fuchsia-500/30 px-1.5 py-0.5 text-[10px] font-bold text-fuchsia-200">
+                          {pm.tag}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-xs text-slate-300/90 leading-relaxed">
+                        {pm.desc}
+                      </p>
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="rounded-xl border border-fuchsia-500/25 bg-fuchsia-500/5 px-3.5 py-2.5 text-xs text-fuchsia-200/90">
+                🎉 派對模式支援 1~4 人同樂，遊玩成績不會混入正式 01 / Cricket Rating，安心和朋友開玩！
+              </div>
+            </div>
+          )}
 
           {/* Practice Modes Selector */}
           {mode === 'practice' && (
@@ -876,7 +1000,9 @@ export function GameLobby({
                 ? 'CRICKET'
                 : mode === 'practice'
                   ? getPracticeModeTitle(practiceMode)
-                  : `${matchLength} LEGS MATCH`}
+                  : mode === 'party'
+                    ? getPartyModeChineseName(partyMode)
+                    : `${matchLength} LEGS MATCH`}
           </button>
         </section>
       </div>

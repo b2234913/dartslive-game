@@ -11,12 +11,18 @@ export type PracticeMode =
   | 'half_it'
   | 'around_the_clock'
 
+export type PartyMode =
+  | 'pirate_barrel'
+  | 'brick_breaker'
+  | 'territory'
+  | 'bomb_panic'
+
 export type LegGameType = '01' | 'cricket'
 export type MatchLength = 1 | 3 | 5
 export type MatchFormat = 'medley' | '01_only' | 'cricket_only'
 
 export interface GameConfig {
-  mode: '01' | 'cricket' | 'match' | 'practice'
+  mode: '01' | 'cricket' | 'match' | 'practice' | 'party'
   players: string[]
   /** Parallel to `players`: true = saved/tracked user, false = tmp user (not recorded) */
   playerTracked?: boolean[]
@@ -34,6 +40,8 @@ export interface GameConfig {
   matchFormat: MatchFormat
   // Practice settings
   practiceMode?: PracticeMode
+  // Party settings
+  partyMode?: PartyMode
 }
 
 export const CRICKET_TARGETS = [20, 19, 18, 17, 16, 15, 25] as const
@@ -135,7 +143,73 @@ export interface PracticeState {
   history: TurnRecord[]
 }
 
-export type ActiveLegState = ZeroOneState | CricketState | PracticeState
+export interface PartyPlayerState {
+  name: string
+  score: number
+  dartsThrown: number
+  /** Extra mode-specific counter (e.g., bricks broken, territories owned, swords stabbed) */
+  specialCount: number
+}
+
+export interface TerritoryCell {
+  ownerIndex: number | null
+  shields: number
+}
+
+export interface PartyState {
+  kind: 'party'
+  partyMode: PartyMode
+  fatBull: boolean
+  maxRounds: number
+  players: PartyPlayerState[]
+  currentPlayerIndex: number
+  round: number
+  turnDarts: DartHit[]
+  turnPoints: number
+  waitingForChange: boolean
+  winnerIndex: number | null
+  /** Player who triggered the bomb / pirate trap (loser highlight) */
+  loserIndex: number | null
+  lastAward: DartAward | null
+  /** Latest fun status event message displayed on stage */
+  lastActionBanner: string | null
+  /** True when the last dart triggered an explosion / trap pop */
+  triggeredBoom: boolean
+  /** True when the last dart smashed a brick or stole a territory */
+  triggeredSmash: boolean
+  history: TurnRecord[]
+
+  // --- Pirate Barrel (海盜船) state ---
+  /** Secret trap number (1..20) that pops the pirate */
+  pirateBombNumber: number
+  /** Numbers 1..20 already stabbed (safe) */
+  pirateStabbed: number[]
+  /** Remaining safe numbers auto-cleared via BULL */
+  pirateRevealedSafe: number[]
+
+  // --- Brick Breaker (射磚塊) state ---
+  /** HP (0..3) for bricks 1..20 keyed by number */
+  brickHp: Record<number, number>
+  /** Recently damaged brick numbers on the last dart for flash highlight */
+  lastHitBricks: number[]
+
+  // --- Territory War (搶地盤) state ---
+  /** Ownership & shields for 1..20 + 25 (BULL) */
+  territories: Record<number, TerritoryCell>
+  lastClaimedTerritory: number | null
+
+  // --- Bomb Panic (爆彈傳遞) state ---
+  /** Accumulated bomb pressure */
+  bombPressure: number
+  /** Secret explosion threshold (220..320) */
+  bombLimit: number
+}
+
+export type ActiveLegState =
+  | ZeroOneState
+  | CricketState
+  | PracticeState
+  | PartyState
 
 export interface LegPlanItem {
   legNumber: number

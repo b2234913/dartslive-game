@@ -815,6 +815,55 @@ export function playVictorySound(): void {
 }
 
 /**
+ * Cartoon-arcade cannon / pirate barrel / bomb explosion SFX for Party Games!
+ */
+export function playExplosionSound(): void {
+  // Massive sub-bass boom drop
+  playOsc(160, 0.72, { type: 'sine', gain: 0.42, endFreq: 24, attack: 0.004 })
+  playOsc(95, 0.65, {
+    type: 'sawtooth',
+    gain: 0.24,
+    endFreq: 28,
+    filterFreq: 680,
+    attack: 0.004,
+  })
+  // Explosive debris rumble burst
+  playNoiseBurst({
+    duration: 0.82,
+    gain: 0.34,
+    filterType: 'lowpass',
+    startFreq: 2600,
+    endFreq: 180,
+    q: 1.0,
+    attackRatio: 0.02,
+  })
+  // Comic "pirate pop / spring" boing accent right after the blast
+  playOsc(240, 0.24, {
+    type: 'triangle',
+    gain: 0.2,
+    delay: 0.14,
+    endFreq: 880,
+    attack: 0.01,
+  })
+}
+
+/**
+ * Crisp crystalline brick shatter / territory steal power chime for Party Games!
+ */
+export function playBrickSmashSound(): void {
+  playNoiseBurst({
+    duration: 0.09,
+    gain: 0.2,
+    filterType: 'highpass',
+    startFreq: 2800,
+    q: 1.2,
+  })
+  playDingHit(1318.51, 0, 0.14, 0.17)
+  playDingHit(1760, 0.055, 0.18, 0.2)
+  playDingHit(2093, 0.11, 0.24, 0.2)
+}
+
+/**
  * Classic realistic metallic coin flick & airborne spinning ring
  * (Bessel-mode inharmonic metallic partials + 14 Hz spin flutter, ~1.0s).
  */

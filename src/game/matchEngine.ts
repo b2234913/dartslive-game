@@ -5,6 +5,11 @@ import {
   createCricketState,
 } from './cricketEngine'
 import {
+  advancePartyTurn,
+  applyPartyDart,
+  createPartyState,
+} from './partyEngine'
+import {
   advancePracticeTurn,
   applyPracticeDart,
   createPracticeState,
@@ -24,7 +29,11 @@ import {
 } from './zeroOneEngine'
 
 export function buildLegPlan(config: GameConfig): LegPlanItem[] {
-  if (config.mode === '01' || config.mode === 'practice') {
+  if (
+    config.mode === '01' ||
+    config.mode === 'practice' ||
+    config.mode === 'party'
+  ) {
     return [{ legNumber: 1, gameType: '01' }]
   }
   if (config.mode === 'cricket') {
@@ -108,6 +117,24 @@ export function createMatchState(config: GameConfig): MatchState {
     }
   }
 
+  if (config.mode === 'party') {
+    return {
+      config,
+      legsToWin: 1,
+      legPlan: [{ legNumber: 1, gameType: '01' }],
+      currentLegIndex: 0,
+      legWins: config.players.map(() => 0),
+      legStarterIndex: 0,
+      activeLeg: createPartyState({
+        players: config.players,
+        partyMode: config.partyMode ?? 'pirate_barrel',
+        fatBull: config.fatBull,
+      }),
+      legWinnerIndex: null,
+      matchWinnerIndex: null,
+    }
+  }
+
   const legPlan = buildLegPlan(config)
   const totalLegs = legPlan.length
   const legsToWin = Math.floor(totalLegs / 2) + 1
@@ -153,7 +180,9 @@ export function applyMatchDart(
       ? applyZeroOneDart(match.activeLeg, hit)
       : match.activeLeg.kind === 'cricket'
         ? applyCricketDart(match.activeLeg, hit)
-        : applyPracticeDart(match.activeLeg, hit)
+        : match.activeLeg.kind === 'practice'
+          ? applyPracticeDart(match.activeLeg, hit)
+          : applyPartyDart(match.activeLeg, hit)
 
   const nextLeg = result.state
   const legWins = [...match.legWins]
@@ -199,7 +228,9 @@ export function advanceMatchTurn(match: MatchState): MatchState {
       ? advanceZeroOneTurn(match.activeLeg, match.legStarterIndex)
       : match.activeLeg.kind === 'cricket'
         ? advanceCricketTurn(match.activeLeg, match.legStarterIndex)
-        : advancePracticeTurn(match.activeLeg, match.legStarterIndex)
+        : match.activeLeg.kind === 'practice'
+          ? advancePracticeTurn(match.activeLeg, match.legStarterIndex)
+          : advancePartyTurn(match.activeLeg)
 
   const legWins = [...match.legWins]
   let legWinnerIndex: number | null = match.legWinnerIndex

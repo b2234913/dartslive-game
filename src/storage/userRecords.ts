@@ -431,7 +431,7 @@ export function buildRecordsFromCompletedLeg(
   now = new Date(),
   playerTracked?: boolean[],
 ): SessionRecord[] {
-  if (leg.winnerIndex === null) return []
+  if (leg.winnerIndex === null || leg.kind === 'party') return []
   const dateKey = toLocalDateKey(now)
   const timestamp = now.getTime()
   const isTracked = (idx: number) => playerTracked?.[idx] !== false

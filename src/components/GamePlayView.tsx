@@ -27,6 +27,10 @@ import { getHitScore, type DartHit } from '../board/types'
 import { getCheckoutSuggestion } from '../game/checkout'
 import { getCricketMPR, isTargetClosedByAll } from '../game/cricketEngine'
 import {
+  getPartyModeChineseName,
+  getPartyModeTitle,
+} from '../game/partyEngine'
+import {
   CRICKET_COUNT_UP_TARGETS,
   getPracticeModeTitle,
   getPracticeMPR,
@@ -47,6 +51,7 @@ import { getZeroOnePPD, getZeroOnePPR } from '../game/zeroOneEngine'
 import { CricketMarkIcon } from './CricketMarkIcon'
 import { DeciderLegCard } from './DeciderLegCard'
 import { InteractiveDartboard } from './InteractiveDartboard'
+import { PartyCabinetStage } from './PartyCabinetStage'
 import { PlayerAvatar } from './PlayerAvatar'
 
 export interface GameSystemControls {
@@ -314,6 +319,11 @@ function RoundHistoryRail({ leg }: { leg: ActiveLegState }) {
         ? `${leg.turnMarks}M (+${leg.turnPoints})`
         : `${leg.turnMarks}M`
     }
+    if (leg.kind === 'party') {
+      if (leg.triggeredBoom) return 'BOOM!'
+      if (leg.turnDarts.length === 0) return '—'
+      return `+${leg.turnPoints}`
+    }
     if (leg.turnHalved) return 'HALF'
     if (leg.turnDarts.length === 0) return '—'
     if (leg.practiceMode === 'cricket_count_up') return `${leg.turnMarks}M`
@@ -348,11 +358,15 @@ function RoundHistoryRail({ leg }: { leg: ActiveLegState }) {
                 ? rec.pointsDelta > 0
                   ? `${rec.marksDelta}M +${rec.pointsDelta}`
                   : `${rec.marksDelta}M`
-                : rec.busted
-                  ? 'HALF'
-                  : leg.practiceMode === 'cricket_count_up'
-                    ? `${rec.marksDelta}M`
-                    : String(rec.pointsDelta)
+                : leg.kind === 'party'
+                  ? rec.busted
+                    ? 'BOOM!'
+                    : `+${rec.pointsDelta}`
+                  : rec.busted
+                    ? 'HALF'
+                    : leg.practiceMode === 'cricket_count_up'
+                      ? `${rec.marksDelta}M`
+                      : String(rec.pointsDelta)
 
           return (
             <div
@@ -920,16 +934,26 @@ function CabinetBottomPlayerBar({
               : leg.kind === 'practice' &&
                   leg.practiceMode === 'around_the_clock'
                 ? `${player.score}/21`
-                : String(player.score)
+                : leg.kind === 'party' && leg.partyMode === 'territory'
+                  ? `${leg.players[idx].specialCount} 塊`
+                  : String(player.score)
 
           const statLabel =
             leg.kind === '01'
               ? `PPD ${getZeroOnePPD(leg.players[idx]).toFixed(1)}`
               : leg.kind === 'cricket'
                 ? `MPR ${getCricketMPR(leg.players[idx]).toFixed(2)}`
-                : leg.practiceMode === 'cricket_count_up'
-                  ? `MPR ${getPracticeMPR(leg.players[idx]).toFixed(2)}`
-                  : `AVG ${(getPracticePPD(leg.players[idx]) * 3).toFixed(1)}`
+                : leg.kind === 'party'
+                  ? leg.partyMode === 'pirate_barrel'
+                    ? `插劍 ${leg.players[idx].specialCount}`
+                    : leg.partyMode === 'brick_breaker'
+                      ? `擊碎 ${leg.players[idx].specialCount} 磚`
+                      : leg.partyMode === 'territory'
+                        ? `總分 ${leg.players[idx].score}`
+                        : `降溫 ${leg.players[idx].specialCount}`
+                  : leg.practiceMode === 'cricket_count_up'
+                    ? `MPR ${getPracticeMPR(leg.players[idx]).toFixed(2)}`
+                    : `AVG ${(getPracticePPD(leg.players[idx]) * 3).toFixed(1)}`
 
           return (
             <div
@@ -1063,7 +1087,7 @@ export function GamePlayView({
   const turnDarts = leg?.turnDarts ?? []
   const waitingForChange = leg?.waitingForChange ?? false
   const fatBull =
-    leg?.kind === '01' || leg?.kind === 'practice'
+    leg?.kind === '01' || leg?.kind === 'practice' || leg?.kind === 'party'
       ? leg.fatBull
       : match.config.fatBull
 
@@ -1081,10 +1105,15 @@ export function GamePlayView({
                   ? 'CUT-THROAT CRICKET'
                   : 'NO SCORE CRICKET',
           }
-        : {
-            bg: 'bg-emerald-600 text-white',
-            title: getPracticeModeTitle(leg.practiceMode),
-          }
+        : leg.kind === 'party'
+          ? {
+              bg: 'bg-gradient-to-r from-fuchsia-600 to-pink-600 text-white',
+              title: getPartyModeTitle(leg.partyMode),
+            }
+          : {
+              bg: 'bg-emerald-600 text-white',
+              title: getPracticeModeTitle(leg.practiceMode),
+            }
 
   const stageBgClass = !leg
     ? 'from-slate-900 via-slate-950 to-black'
@@ -1092,7 +1121,9 @@ export function GamePlayView({
       ? 'from-red-950/35 via-slate-950 to-black'
       : leg.kind === 'cricket'
         ? 'from-sky-950/45 via-slate-950 to-black'
-        : 'from-emerald-950/35 via-slate-950 to-black'
+        : leg.kind === 'party'
+          ? 'from-fuchsia-950/40 via-slate-950 to-black'
+          : 'from-emerald-950/35 via-slate-950 to-black'
 
   const countdownActive =
     waitingForChange &&
@@ -1203,6 +1234,8 @@ export function GamePlayView({
               <ZeroOneCabinetStage state={leg} />
             ) : leg.kind === 'cricket' ? (
               <CricketCabinetStage state={leg} />
+            ) : leg.kind === 'party' ? (
+              <PartyCabinetStage state={leg} />
             ) : (
               <PracticeCabinetStage state={leg} />
             )}
@@ -1377,16 +1410,25 @@ export function GamePlayView({
                   )}
 
                   <h2 className="text-3xl sm:text-5xl font-black text-white">
-                    🎉{' '}
-                    {leg.kind === 'practice' &&
+                    {leg.kind === 'party' &&
+                    leg.loserIndex !== null &&
                     match.config.players.length === 1
-                      ? `${getPracticeModeTitle(leg.practiceMode)} 完成！${
-                          leg.practiceMode === 'around_the_clock'
-                            ? `${leg.players[0].dartsThrown} 鏢通關`
-                            : `總分 ${leg.players[0].score}`
-                        }`
-                      : `${match.config.players[match.legWinnerIndex]} 獲勝！`}
+                      ? `💥 ${getPartyModeChineseName(leg.partyMode)} 挑戰結束！`
+                      : leg.kind === 'practice' &&
+                          match.config.players.length === 1
+                        ? `🎉 ${getPracticeModeTitle(leg.practiceMode)} 完成！${
+                            leg.practiceMode === 'around_the_clock'
+                              ? `${leg.players[0].dartsThrown} 鏢通關`
+                              : `總分 ${leg.players[0].score}`
+                          }`
+                        : `🎉 ${match.config.players[match.legWinnerIndex]} 獲勝！`}
                   </h2>
+
+                  {leg.kind === 'party' && leg.lastActionBanner && (
+                    <div className="rounded-xl border border-fuchsia-400/40 bg-fuchsia-500/15 px-4 py-2 text-sm sm:text-base font-bold text-fuchsia-100">
+                      {leg.lastActionBanner}
+                    </div>
+                  )}
 
                   {isMultiLeg && (
                     <div className="flex flex-wrap items-center justify-center gap-3 text-base font-mono text-slate-200">
