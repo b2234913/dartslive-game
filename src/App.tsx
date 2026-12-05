@@ -593,6 +593,7 @@ export default function App() {
       setUndoStack([])
       setActiveAward(null)
       setLastEvent(null)
+      setBullOffHits([])
       if (next.activeLeg) {
         triggerMatchIntroSplash(next)
       }
@@ -601,15 +602,16 @@ export default function App() {
   )
 
   const handleSelectDeciderGame = useCallback(
-    (gameType: LegGameType) => {
+    (gameType: LegGameType, starterIndex: number) => {
       const current = matchRef.current
       if (!current) return
-      const next = selectDeciderLegGame(current, gameType)
+      const next = selectDeciderLegGame(current, gameType, starterIndex)
       matchRef.current = next
       setMatch(next)
       setUndoStack([])
       setActiveAward(null)
       setLastEvent(null)
+      setBullOffHits([])
       triggerMatchIntroSplash(next)
     },
     [triggerMatchIntroSplash],
@@ -634,8 +636,14 @@ export default function App() {
     (event: BoardEvent) => {
       setEventHistory((prev) => [event, ...prev.slice(0, 39)])
 
-      // Capture live dartboard throws during 2-player Bull-Off (Cork) modal
-      if (pendingStartRef.current) {
+      // Capture live dartboard throws during Bull-Off (pre-match modal OR decider leg cork)
+      const isDeciderCork = Boolean(
+        activeViewRef.current === 'games' &&
+          matchRef.current &&
+          matchRef.current.activeLeg === null &&
+          matchRef.current.matchWinnerIndex === null,
+      )
+      if (pendingStartRef.current || isDeciderCork) {
         if (event.type === 'HIT') {
           if (soundEnabledRef.current) {
             playHitSound(event.hit)
@@ -1262,6 +1270,8 @@ export default function App() {
               canUndo={undoStack.length > 0}
               activeHit={activeHit}
               hitPulseKey={hitPulseKey}
+              deciderBullHits={bullOffHits}
+              onResetDeciderBullHits={() => setBullOffHits([])}
               testedSegmentKeys={testedSegmentKeys}
               autoAdvanceSec={autoAdvanceSec}
               autoAdvanceRemainingMs={autoAdvanceRemainingMs}

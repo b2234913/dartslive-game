@@ -7,7 +7,6 @@ import {
   Play,
   RotateCcw,
   Sparkles,
-  Swords,
   Timer,
   Trophy,
   Undo2,
@@ -38,6 +37,7 @@ import {
 } from '../game/types'
 import { getZeroOnePPD, getZeroOnePPR } from '../game/zeroOneEngine'
 import { CricketMarkIcon } from './CricketMarkIcon'
+import { DeciderLegCard } from './DeciderLegCard'
 import { InteractiveDartboard } from './InteractiveDartboard'
 
 interface GamePlayViewProps {
@@ -45,6 +45,8 @@ interface GamePlayViewProps {
   canUndo: boolean
   activeHit: DartHit | null
   hitPulseKey: number
+  deciderBullHits: DartHit[]
+  onResetDeciderBullHits: () => void
   testedSegmentKeys: Set<string>
   autoAdvanceSec: number
   autoAdvanceRemainingMs: number | null
@@ -54,7 +56,7 @@ interface GamePlayViewProps {
   onNextPlayer: () => void
   onUndo: () => void
   onStartNextLeg: (chosenType?: LegGameType) => void
-  onSelectDeciderGame: (gameType: LegGameType) => void
+  onSelectDeciderGame: (gameType: LegGameType, starterIndex: number) => void
   onRematch: () => void
   onExitToLobby: () => void
 }
@@ -719,6 +721,8 @@ export function GamePlayView({
   canUndo,
   activeHit,
   hitPulseKey,
+  deciderBullHits,
+  onResetDeciderBullHits,
   testedSegmentKeys,
   autoAdvanceSec,
   autoAdvanceRemainingMs,
@@ -940,51 +944,14 @@ export function GamePlayView({
         )
       })()}
 
-      {/* Decider Choice Card (Leg 3 of BO3 or Leg 5 of BO5 Medley) */}
+      {/* Decider Choice Card (Leg 3 of BO3 or Leg 5 of BO5 Medley: Coin Toss + Bull-Off -> First/Second -> Game Choice) */}
       {leg === null && match.matchWinnerIndex === null && (
-        <div className="rounded-2xl border-2 border-amber-400/70 bg-gradient-to-br from-amber-500/20 via-slate-900 to-slate-950 p-6 sm:p-8 text-center space-y-5">
-          <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/50 bg-amber-400/15 px-3.5 py-1 text-xs font-bold text-amber-200">
-            <Swords className="h-4 w-4" />
-            FINAL DECIDER LEG • LEG {match.currentLegIndex + 1}
-          </div>
-          <div>
-            <h2 className="text-2xl sm:text-3xl font-black text-white">
-              決勝局！請選擇比賽項目
-            </h2>
-            <p className="mt-1 text-sm text-slate-300">
-              本局由{' '}
-              <strong className="text-cyan-300">
-                {match.config.players[match.legStarterIndex]}
-              </strong>{' '}
-              先攻
-            </p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-lg mx-auto">
-            <button
-              type="button"
-              onClick={() => onSelectDeciderGame('01')}
-              className="rounded-2xl border-2 border-red-500 bg-red-500/20 p-5 text-center hover:bg-red-500/30 transition"
-            >
-              <div className="text-2xl font-black text-white">
-                {match.config.zeroOneStart} GAME
-              </div>
-              <div className="mt-1 text-xs text-slate-300">
-                {match.config.outRule.toUpperCase()} OUT •{' '}
-                {match.config.fatBull ? '50/50 Bull' : '25/50 Bull'}
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectDeciderGame('cricket')}
-              className="rounded-2xl border-2 border-blue-500 bg-blue-500/20 p-5 text-center hover:bg-blue-500/30 transition"
-            >
-              <div className="text-2xl font-black text-white">CRICKET</div>
-              <div className="mt-1 text-xs text-slate-300">
-                {match.config.cricketVariant.toUpperCase()}
-              </div>
-            </button>
-          </div>
-        </div>
+        <DeciderLegCard
+          match={match}
+          bullHits={deciderBullHits}
+          onResetBullHits={onResetDeciderBullHits}
+          onSelectDeciderGame={onSelectDeciderGame}
+        />
       )}
 
       {/* Leg Winner / Match Champion Overlay Banner */}

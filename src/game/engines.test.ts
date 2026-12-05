@@ -272,8 +272,10 @@ describe('3 Legs & 5 Legs Match Engine', () => {
     expect(match.activeLeg).toBeNull()
     expect(match.legStarterIndex).toBe(0)
 
-    match = selectDeciderLegGame(match, '01')
+    match = selectDeciderLegGame(match, '01', 0)
     expect(match.activeLeg?.kind).toBe('01')
+    expect(match.legStarterIndex).toBe(0)
+    expect(match.activeLeg?.currentPlayerIndex).toBe(0)
 
     // P1 wins Leg 3 -> Champion!
     match = applyMatchDart(match, T20).state

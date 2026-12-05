@@ -261,11 +261,14 @@ export function startNextLeg(
 export function selectDeciderLegGame(
   match: MatchState,
   gameType: LegGameType,
+  starterIndex?: number,
 ): MatchState {
   if (match.activeLeg !== null || match.matchWinnerIndex !== null) return match
+  const resolvedStarter = starterIndex ?? match.legStarterIndex
   return {
     ...match,
-    activeLeg: createLegState(match.config, gameType, match.legStarterIndex),
+    legStarterIndex: resolvedStarter,
+    activeLeg: createLegState(match.config, gameType, resolvedStarter),
     legWinnerIndex: null,
   }
 }
