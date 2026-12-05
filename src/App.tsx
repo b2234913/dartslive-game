@@ -6,6 +6,7 @@ import {
   BluetoothOff,
   CheckCircle2,
   Copy,
+  Download,
   Gamepad2,
   Mic,
   MicOff,
@@ -115,6 +116,11 @@ interface LogEntry {
   message: string
 }
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
+}
+
 type AppView = 'games' | 'records' | 'board'
 
 const TOTAL_SCORABLE_SEGMENTS = 82 // 20 * 4 + S-BULL + D-BULL
@@ -172,6 +178,33 @@ export default function App() {
     loadWakeLockPreference(),
   )
   const [wakeLockActive, setWakeLockActive] = useState(false)
+  const [installPromptEvent, setInstallPromptEvent] =
+    useState<BeforeInstallPromptEvent | null>(null)
+
+  useEffect(() => {
+    const onBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault()
+      setInstallPromptEvent(e as BeforeInstallPromptEvent)
+    }
+    const onAppInstalled = () => {
+      setInstallPromptEvent(null)
+    }
+    window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt)
+    window.addEventListener('appinstalled', onAppInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt)
+      window.removeEventListener('appinstalled', onAppInstalled)
+    }
+  }, [])
+
+  const handleInstallApp = async () => {
+    if (!installPromptEvent) return
+    await installPromptEvent.prompt()
+    const choice = await installPromptEvent.userChoice
+    if (choice.outcome === 'accepted') {
+      setInstallPromptEvent(null)
+    }
+  }
   const [autoAdvanceSec, setAutoAdvanceSec] = useState<number>(() =>
     loadAutoAdvanceSec(),
   )
@@ -1214,6 +1247,18 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {installPromptEvent && (
+              <button
+                type="button"
+                onClick={() => void handleInstallApp()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30 active:scale-95 transition shadow-sm shadow-emerald-500/15"
+                title="安裝成獨立桌面 / 手機應用程式（全螢幕無網址列）"
+              >
+                <Download className="h-3.5 w-3.5 text-emerald-300" />
+                安裝 App
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
