@@ -1,5 +1,42 @@
 import type { DartAward } from '../game/awards'
 
+const VOICE_VOLUME_STORAGE_KEY = 'dartslive_voice_volume_v1'
+let currentVoiceVolume: number | null = null
+
+function clampVoiceVolume(v: number): number {
+  if (!Number.isFinite(v)) return 1
+  return Math.max(0, Math.min(1, v))
+}
+
+export function getVoiceVolume(): number {
+  if (currentVoiceVolume !== null) return currentVoiceVolume
+  if (typeof window !== 'undefined') {
+    const raw = window.localStorage.getItem(VOICE_VOLUME_STORAGE_KEY)
+    if (raw !== null) {
+      const parsed = Number(raw)
+      if (Number.isFinite(parsed)) {
+        currentVoiceVolume = clampVoiceVolume(parsed)
+        return currentVoiceVolume
+      }
+    }
+  }
+  currentVoiceVolume = 1
+  return currentVoiceVolume
+}
+
+export function setVoiceVolume(volume: number): number {
+  const clamped = clampVoiceVolume(volume)
+  currentVoiceVolume = clamped
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(VOICE_VOLUME_STORAGE_KEY, String(clamped))
+    } catch {
+      // Ignore storage error
+    }
+  }
+  return clamped
+}
+
 export function isSpeechSupported(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window
 }
@@ -196,6 +233,9 @@ function pickEnglishVoice(): SpeechSynthesisVoice | null {
 
 export function speakSegments(segments: SpeechSegment[]): void {
   if (!isSpeechSupported() || segments.length === 0) return
+  const volume = getVoiceVolume()
+  if (volume <= 0) return
+
   const synth = window.speechSynthesis
   synth.cancel()
 
@@ -207,7 +247,7 @@ export function speakSegments(segments: SpeechSegment[]): void {
     utterance.lang = lang
     utterance.pitch = Math.min(2, Math.max(0.5, seg.pitch))
     utterance.rate = Math.min(2, Math.max(0.5, seg.rate))
-    utterance.volume = 1.0
+    utterance.volume = volume
     if (voice) {
       utterance.voice = voice
     }

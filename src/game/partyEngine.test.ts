@@ -70,12 +70,23 @@ describe('Party Game Engine', () => {
     expect(state.maxRounds).toBe(5)
     expect(state.bricks.length).toBeGreaterThan(50)
 
-    // Verify initial wall is 100% stable and covers Double 3 & Double 20 with zero empty gaps!
+    // Verify initial wall is 100% stable and covers Double 3, Double 20, Double 11, Double 6 with zero empty gaps!
     expect(simulateWallCollapse(state.bricks).collapsedIds).toHaveLength(0)
+    expect(state.bricks.some((b) => b.kind === 'steel')).toBe(true)
+    expect(state.bricks.some((b) => b.kind === 'bomb')).toBe(true)
     const d3Hit = applyPartyDart(state, createDartHit(3, 'DOUBLE'))
     expect(d3Hit.state.lastSmashedBrickIds.length).toBeGreaterThan(0)
     const d20Hit = applyPartyDart(state, createDartHit(20, 'DOUBLE'))
     expect(d20Hit.state.lastSmashedBrickIds.length).toBeGreaterThan(0)
+    const d11Hit = applyPartyDart(state, createDartHit(11, 'DOUBLE'))
+    expect(d11Hit.state.lastSmashedBrickIds.length).toBeGreaterThan(0)
+    const d6Hit = applyPartyDart(state, createDartHit(6, 'DOUBLE'))
+    expect(d6Hit.state.lastSmashedBrickIds.length).toBeGreaterThan(0)
+
+    // Hitting the Skull Bomb Brick area (Triple 11) detonates a chain blast for extra bonus points!
+    const bombHit = applyPartyDart(state, createDartHit(11, 'TRIPLE'))
+    expect(bombHit.state.triggeredWallBomb).toBe(true)
+    expect(bombHit.state.lastSmashedBrickIds.length).toBeGreaterThanOrEqual(4)
 
     // Test structural collapse physics directly on a fresh wall: removing foundation bricks collapses the entire wall!
     const cutFoundation = state.bricks.map((b) =>

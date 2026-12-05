@@ -15,21 +15,19 @@ export const PARTY_NUMBERS = Array.from({ length: 20 }, (_, i) => i + 1)
 export const TERRITORY_KEYS = [...PARTY_NUMBERS, 25]
 export const PIRATE_MAX_HP = 300
 
-const BRICK_ROWS = 8
-const BRICK_W = 54
-const BRICK_H = 49
-const WALL_LEFT = 34
-const WALL_TOP = 54
-const BOARD_CX = 250
-const BOARD_CY = 250
-const BOARD_CLIP_R = 194
+const BRICK_ROWS = 9
+const BRICK_COLS = 6
+const BRICK_W = 66
+const BRICK_H = 45.5
+const WALL_LEFT = 52
+const WALL_TOP = 44
 
 export function getPartyModeTitle(mode: PartyMode): string {
   switch (mode) {
     case 'pirate_barrel':
       return 'PIRATE SHIP'
     case 'brick_breaker':
-      return 'BRICK BREAKER'
+      return 'WALL BREAKER'
     case 'territory':
       return 'TERRITORY WAR'
     case 'bomb_panic':
@@ -83,59 +81,122 @@ export function rollPirateZones(rng: () => number = Math.random): {
 }
 
 /**
- * Generates a full-coverage, chunky running-bond masonry brick wall covering
- * 100% of the circular dartboard (including Double 20, Double 3, Double 11, Double 6).
+ * Generates a freestanding rectangular running-bond castle brick wall (9 rows,
+ * flush vertical edges) covering 100% of the circular dartboard (x: 52..448, y: 44..453.5),
+ * complete with a riveted steel girder beam and an explosive skull bomb brick.
  */
 export function createBrickWall(): BrickCell[] {
-  const rawBricks: BrickCell[] = []
+  const bricks: BrickCell[] = []
+  const gap = 2.5
+
   for (let row = 0; row < BRICK_ROWS; row++) {
+    const y = WALL_TOP + row * BRICK_H + BRICK_H / 2
+    const h = BRICK_H - gap
+    const isFoundation = row === BRICK_ROWS - 1
     const isStaggered = row % 2 === 1
-    const colsInRow = isStaggered ? 9 : 8
-    const rowOffsetX = isStaggered ? -BRICK_W / 2 : 0
-    for (let col = 0; col < colsInRow; col++) {
-      const x = WALL_LEFT + rowOffsetX + col * BRICK_W + BRICK_W / 2
-      const y = WALL_TOP + row * BRICK_H + BRICK_H / 2
-      const w = BRICK_W - 3
-      const h = BRICK_H - 3
 
-      // Keep every brick whose rectangle intersects the playable dartboard circle (r <= 194)
-      const nearestX = Math.max(x - w / 2, Math.min(BOARD_CX, x + w / 2))
-      const nearestY = Math.max(y - h / 2, Math.min(BOARD_CY, y + h / 2))
-      const distToCenter = Math.hypot(nearestX - BOARD_CX, nearestY - BOARD_CY)
-      if (distToCenter > BOARD_CLIP_R - 4) continue
-
-      const tier = row <= 1 ? 3 : row <= 3 ? 2 : row <= 5 ? 1 : 0
-      rawBricks.push({
-        id: `b_${row}_${col}`,
+    // Row 2 features a wide riveted steel girder spanning the left 3 columns (cols 0..2)
+    if (row === 2) {
+      const girderSpan = 3
+      const girderW = BRICK_W * girderSpan - gap
+      bricks.push({
+        id: `b_${row}_0`,
         row,
-        col,
-        x,
+        col: 0,
+        x: WALL_LEFT + (BRICK_W * girderSpan) / 2,
         y,
-        w,
+        w: girderW,
         h,
-        tier,
+        tier: 0,
+        kind: 'steel',
         isFoundation: false,
+        status: 'intact',
+      })
+      for (let col = girderSpan; col < BRICK_COLS; col++) {
+        bricks.push({
+          id: `b_${row}_${col}`,
+          row,
+          col,
+          x: WALL_LEFT + col * BRICK_W + BRICK_W / 2,
+          y,
+          w: BRICK_W - gap,
+          h,
+          tier: (row * 3 + col) % 4,
+          kind: 'brick',
+          isFoundation: false,
+          status: 'intact',
+        })
+      }
+      continue
+    }
+
+    if (!isStaggered) {
+      for (let col = 0; col < BRICK_COLS; col++) {
+        // Place the explosive skull bomb brick in the middle-left wall (row 4, col 1)
+        const isBomb = row === 4 && col === 1
+        bricks.push({
+          id: `b_${row}_${col}`,
+          row,
+          col,
+          x: WALL_LEFT + col * BRICK_W + BRICK_W / 2,
+          y,
+          w: BRICK_W - gap,
+          h,
+          tier: (row * 3 + col) % 4,
+          kind: isBomb ? 'bomb' : 'brick',
+          isFoundation,
+          status: 'intact',
+        })
+      }
+    } else {
+      // Running-bond odd row: left half-brick, 5 full bricks, right half-brick -> clean castle edges!
+      const halfW = BRICK_W / 2
+      bricks.push({
+        id: `b_${row}_0`,
+        row,
+        col: 0,
+        x: WALL_LEFT + halfW / 2,
+        y,
+        w: halfW - gap,
+        h,
+        tier: (row * 2) % 4,
+        kind: 'brick',
+        isFoundation,
+        status: 'intact',
+      })
+      for (let c = 0; c < BRICK_COLS - 1; c++) {
+        const col = c + 1
+        bricks.push({
+          id: `b_${row}_${col}`,
+          row,
+          col,
+          x: WALL_LEFT + halfW + c * BRICK_W + BRICK_W / 2,
+          y,
+          w: BRICK_W - gap,
+          h,
+          tier: (row * 2 + col) % 4,
+          kind: 'brick',
+          isFoundation,
+          status: 'intact',
+        })
+      }
+      bricks.push({
+        id: `b_${row}_${BRICK_COLS}`,
+        row,
+        col: BRICK_COLS,
+        x: WALL_LEFT + BRICK_COLS * BRICK_W - halfW / 2,
+        y,
+        w: halfW - gap,
+        h,
+        tier: (row * 2 + BRICK_COLS) % 4,
+        kind: 'brick',
+        isFoundation,
         status: 'intact',
       })
     }
   }
 
-  // Mark bottom-rim bricks (resting directly on the circular bottom wall with no brick below)
-  // as structural foundation bricks so the initial wall is 100% stable.
-  return rawBricks.map((b) => {
-    const bLeft = b.x - b.w / 2
-    const bRight = b.x + b.w / 2
-    const hasSupportBelow = rawBricks.some((other) => {
-      if (other.row !== b.row + 1) return false
-      const oLeft = other.x - other.w / 2
-      const oRight = other.x + other.w / 2
-      return Math.min(bRight, oRight) - Math.max(bLeft, oLeft) >= 6
-    })
-    return {
-      ...b,
-      isFoundation: !hasSupportBelow,
-    }
-  })
+  return bricks
 }
 
 /**
@@ -236,9 +297,17 @@ export function simulateWallCollapse(bricks: BrickCell[]): {
           return overlap >= 6
         })
 
-        if (supports.length >= 2) {
+        // Any brick resting directly on a stable wide Steel Girder is solidly supported!
+        const restsOnSteelGirder = supports.some((s) => {
+          if (s.kind !== 'steel') return false
+          const sLeft = s.x - s.w / 2
+          const sRight = s.x + s.w / 2
+          return b.x >= sLeft - 4 && b.x <= sRight + 4
+        })
+
+        if (supports.length >= 2 || restsOnSteelGirder) {
           stableIds.add(b.id)
-        } else if (supports.length === 1) {
+        } else if (supports.length === 1 && b.kind !== 'steel') {
           // Single-side support holds ONLY if anchored at the row outer rim
           // or braced on BOTH left & right by intact neighbors (masonry arch)
           const isEdge = b.col === minCol || b.col === maxCol
@@ -319,6 +388,7 @@ export function createPartyState(options: CreatePartyOptions): PartyState {
     lastCollapsedBrickIds: [],
     lastImpactPoint: null,
     wallsCleared: 0,
+    triggeredWallBomb: false,
     territories,
     lastClaimedTerritory: null,
     bombPressure: 0,
@@ -417,6 +487,7 @@ export function applyPartyDart(
   let lastCollapsedBrickIds: string[] = []
   let lastImpactPoint: { x: number; y: number; radius: number } | null = null
   let wallsCleared = state.wallsCleared
+  let triggeredWallBomb = false
 
   const territories: Record<number, TerritoryCell> = {}
   for (const key of TERRITORY_KEYS) {
@@ -518,7 +589,7 @@ export function applyPartyDart(
     }
   }
 
-  // === MODE 2: BRICK BREAKER (圓形靶後磚牆 + 2D 結構支撐坍塌物理，5 回合) ===
+  // === MODE 2: WALL BREAKER (城堡磚牆 + 2D 結構支撐坍塌物理 + 爆彈磚連鎖引爆，5 回合) ===
   else if (state.partyMode === 'brick_breaker') {
     const impact = dartHitToBoardImpact(hit)
     if (!impact) {
@@ -526,24 +597,66 @@ export function applyPartyDart(
     } else {
       lastImpactPoint = impact
 
-      // 1. Directly smash all intact bricks within blast radius of the dart impact
+      // Exact circle-to-rectangle impact blast radius so both standard bricks & wide steel girders respond accurately
+      const rectBlastR =
+        hit.ring === 'INNER_BULL'
+          ? 34
+          : hit.ring === 'TRIPLE'
+            ? 28
+            : hit.ring === 'OUTER_BULL'
+              ? 24
+              : hit.ring === 'DOUBLE'
+                ? 22
+                : 14
+
+      // 1. Directly smash all intact bricks intersecting the dart impact blast circle
       const smashedIds: string[] = []
       for (const b of bricks) {
         if (b.status !== 'intact') continue
-        const dx = b.x - impact.x
-        const dy = b.y - impact.y
-        const dist = Math.hypot(dx, dy)
-        // Include subtle brick half-size tolerance so direct hits feel responsive
-        if (dist <= impact.radius + 8) {
+        const nearX = Math.max(b.x - b.w / 2, Math.min(impact.x, b.x + b.w / 2))
+        const nearY = Math.max(b.y - b.h / 2, Math.min(impact.y, b.y + b.h / 2))
+        const dist = Math.hypot(impact.x - nearX, impact.y - nearY)
+        if (dist <= rectBlastR) {
           b.status = 'smashed'
           smashedIds.push(b.id)
         }
       }
 
       // 2. Run 2D structural support & gravity collapse physics!
-      const collapseResult = simulateWallCollapse(bricks)
+      let collapseResult = simulateWallCollapse(bricks)
       bricks = collapseResult.bricks
-      const collapsedIds = collapseResult.collapsedIds
+      const collapsedIds = [...collapseResult.collapsedIds]
+
+      // 2b. If the skull Bomb Brick was smashed OR collapsed, detonate a massive chain explosion!
+      const detonatedBombs = bricks.filter(
+        (b) =>
+          b.kind === 'bomb' &&
+          (smashedIds.includes(b.id) || collapsedIds.includes(b.id)),
+      )
+      if (detonatedBombs.length > 0) {
+        triggeredWallBomb = true
+        for (const bomb of detonatedBombs) {
+          for (const target of bricks) {
+            if (target.status !== 'intact') continue
+            const nearX = Math.max(
+              target.x - target.w / 2,
+              Math.min(bomb.x, target.x + target.w / 2),
+            )
+            const nearY = Math.max(
+              target.y - target.h / 2,
+              Math.min(bomb.y, target.y + target.h / 2),
+            )
+            if (Math.hypot(bomb.x - nearX, bomb.y - nearY) <= 108) {
+              target.status = 'smashed'
+              smashedIds.push(target.id)
+            }
+          }
+        }
+        // Re-run gravity collapse after bomb crater opens up!
+        collapseResult = simulateWallCollapse(bricks)
+        bricks = collapseResult.bricks
+        collapsedIds.push(...collapseResult.collapsedIds)
+      }
 
       lastSmashedBrickIds = smashedIds
       lastCollapsedBrickIds = collapsedIds
@@ -553,12 +666,15 @@ export function applyPartyDart(
       const totalDestroyed = smashedCount + collapsedCount
 
       if (totalDestroyed > 0) {
-        deltaPoints = smashedCount * 100 + collapsedCount * 150
+        const bombBonus = triggeredWallBomb ? 250 : 0
+        deltaPoints = smashedCount * 100 + collapsedCount * 150 + bombBonus
         active.score += deltaPoints
         active.specialCount += totalDestroyed
         triggeredSmash = true
 
-        if (collapsedCount >= 4) {
+        if (triggeredWallBomb) {
+          lastActionBanner = `💀💣 骷髏爆彈引爆！炸飛 ${smashedCount} 磚 ＋ 垮落 ${collapsedCount} 磚（+${deltaPoints} 分）`
+        } else if (collapsedCount >= 4) {
           lastActionBanner = `💥 結構大崩塌！擊碎 ${smashedCount} 磚 ＋ 垮落 ${collapsedCount} 磚（+${deltaPoints} 分）`
         } else if (collapsedCount > 0) {
           lastActionBanner = `🧱 連鎖坍塌！擊碎 ${smashedCount} 磚 ＋ 垮落 ${collapsedCount} 磚（+${deltaPoints} 分）`
@@ -577,7 +693,7 @@ export function applyPartyDart(
         active.score += 500
         bricks = createBrickWall()
         triggeredSmash = true
-        lastActionBanner = `🏆 整面磚牆完全瓦解！牆面清空獎勵 +500 分，新磚牆登場！`
+        lastActionBanner = `🏆 整面城堡磚牆完全瓦解！清空獎勵 +500 分，新磚牆登場！`
       }
     }
   }
@@ -723,6 +839,7 @@ export function applyPartyDart(
       lastCollapsedBrickIds,
       lastImpactPoint,
       wallsCleared,
+      triggeredWallBomb,
       territories,
       lastClaimedTerritory,
       bombPressure,
@@ -802,6 +919,7 @@ export function advancePartyTurn(
     lastSmashedBrickIds: [],
     lastCollapsedBrickIds: [],
     lastImpactPoint: null,
+    triggeredWallBomb: false,
     lastClaimedTerritory: null,
   }
 }

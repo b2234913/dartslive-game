@@ -24,8 +24,18 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { createDartHit } from '../board/dartsliveProtocol'
 import { getHitScore, type DartHit } from '../board/types'
-import { getCheckoutSuggestion } from '../game/checkout'
+import {
+  getCheckoutSuggestion,
+  getCheckoutTargetSubtitle,
+  parseCheckoutTargetToHit,
+} from '../game/checkout'
 import { getCricketMPR, isTargetClosedByAll } from '../game/cricketEngine'
+import {
+  getVoiceVolume,
+  setVoiceVolume,
+  speakEnglish,
+} from '../utils/announcer'
+import { getSfxVolume, playSlotSound, setSfxVolume } from '../utils/sound'
 import {
   getPartyModeChineseName,
   getPartyModeTitle,
@@ -141,6 +151,87 @@ const CABINET_PLAYER_THEMES = [
 ]
 
 const LONG_PRESS_UNDO_MS = 550
+const EMPTY_TESTED_KEYS = new Set<string>()
+const EMPTY_DARTS: DartHit[] = []
+const NOOP_HIT = () => {}
+const NOOP_CHANGE = () => {}
+
+function InGameVolumeSliders() {
+  const [voiceVol, setVoiceVol] = useState<number>(() =>
+    Math.round(getVoiceVolume() * 100),
+  )
+  const [sfxVol, setSfxVol] = useState<number>(() =>
+    Math.round(getSfxVolume() * 100),
+  )
+
+  return (
+    <div className="space-y-2 rounded-2xl border border-slate-800 bg-slate-950/80 p-3">
+      <div className="flex items-center gap-2.5">
+        <Mic className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center justify-between text-[11px] mb-0.5">
+            <span className="font-bold text-slate-300">播報人聲音量</span>
+            <span className="font-mono font-bold text-emerald-300">
+              {voiceVol}%
+            </span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={voiceVol}
+            onChange={(e) => {
+              const v = Number(e.target.value)
+              setVoiceVol(v)
+              setVoiceVolume(v / 100)
+            }}
+            aria-label="播報人聲音量"
+            className="w-full accent-emerald-400 cursor-pointer h-1.5"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => speakEnglish('One hundred')}
+          className="shrink-0 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[10px] font-bold text-emerald-200 hover:bg-emerald-500/25 transition"
+        >
+          試聽
+        </button>
+      </div>
+
+      <div className="flex items-center gap-2.5">
+        <Volume2 className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center justify-between text-[11px] mb-0.5">
+            <span className="font-bold text-slate-300">區塊特效音量</span>
+            <span className="font-mono font-bold text-cyan-300">{sfxVol}%</span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={sfxVol}
+            onChange={(e) => {
+              const v = Number(e.target.value)
+              setSfxVol(v)
+              setSfxVolume(v / 100)
+            }}
+            aria-label="區塊特效音量"
+            className="w-full accent-cyan-400 cursor-pointer h-1.5"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => playSlotSound('triple')}
+          className="shrink-0 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 text-[10px] font-bold text-cyan-200 hover:bg-cyan-500/25 transition"
+        >
+          試聽
+        </button>
+      </div>
+    </div>
+  )
+}
 
 /**
  * Top-right 3-dart slots block.
@@ -469,7 +560,13 @@ function ZeroOneCabinetStage({ state }: { state: ZeroOneState }) {
 
       {/* Giant viewport-adaptive 3D-feel Center Remaining Score */}
       <div className="relative flex flex-col items-center">
-        <div className="dartslive-3d-score text-[clamp(4.5rem,20vh,12rem)] font-black leading-none tracking-tight text-white tabular-nums select-none">
+        <div
+          className={`dartslive-3d-score font-black leading-none tracking-tight text-white tabular-nums select-none transition-all ${
+            checkout
+              ? 'text-[clamp(3.6rem,14vh,8.5rem)]'
+              : 'text-[clamp(4.5rem,20vh,12rem)]'
+          }`}
+        >
           {activePlayer.score}
         </div>
 
@@ -481,22 +578,26 @@ function ZeroOneCabinetStage({ state }: { state: ZeroOneState }) {
       </div>
 
       {/* Large, far-readable Round Score + PPD + PPR pills */}
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-base sm:text-xl md:text-2xl font-mono font-extrabold text-slate-200">
+      <div
+        className={`${
+          checkout ? 'mt-2.5' : 'mt-4'
+        } flex flex-wrap items-center justify-center gap-2.5 sm:gap-4 text-sm sm:text-lg md:text-xl font-mono font-extrabold text-slate-200`}
+      >
         {state.turnDarts.length > 0 && !state.turnBusted && (
-          <span className="rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-4 py-1.5">
+          <span className="rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1">
             ROUND{' '}
             <strong className="text-emerald-300 font-black">
               +{roundTotal}
             </strong>
           </span>
         )}
-        <span className="rounded-xl border border-white/15 bg-black/55 px-4 py-1.5">
+        <span className="rounded-xl border border-white/15 bg-black/55 px-3.5 py-1">
           <span className="text-slate-400 mr-1.5">PPD</span>
           <strong className="text-cyan-300 font-black">
             {getZeroOnePPD(activePlayer).toFixed(1)}
           </strong>
         </span>
-        <span className="rounded-xl border border-white/15 bg-black/55 px-4 py-1.5">
+        <span className="rounded-xl border border-white/15 bg-black/55 px-3.5 py-1">
           <span className="text-slate-400 mr-1.5">PPR</span>
           <strong className="text-white font-black">
             {getZeroOnePPR(activePlayer).toFixed(1)}
@@ -504,23 +605,78 @@ function ZeroOneCabinetStage({ state }: { state: ZeroOneState }) {
         </span>
       </div>
 
-      {/* Large, unmistakable Live Checkout Guide */}
+      {/* Visual Zoomed Dartboard Segment Checkout Guide */}
       {checkout && (
-        <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-2.5 rounded-2xl border-2 border-amber-400/70 bg-amber-500/20 px-5 py-2.5 shadow-lg shadow-amber-500/15 backdrop-blur-sm">
-          <Sparkles className="h-5 w-5 sm:h-6 sm:w-6 text-amber-300 shrink-0" />
-          <span className="text-base sm:text-xl font-black text-amber-200 tracking-wide">
-            結鏢建議
-          </span>
-          {checkout.map((step, i) => (
-            <span key={i} className="inline-flex items-center gap-2">
-              <span className="rounded-lg bg-amber-400 px-3 py-1 text-base sm:text-xl md:text-2xl font-black text-slate-950 font-mono shadow">
-                {step}
-              </span>
-              {i < checkout.length - 1 && (
-                <ArrowRight className="h-4 w-4 sm:h-5 sm:w-5 text-amber-300" />
-              )}
-            </span>
-          ))}
+        <div className="mt-3 sm:mt-4 inline-flex flex-col items-center gap-2 rounded-3xl border-2 border-amber-400/75 bg-slate-950/80 px-4 sm:px-6 py-2.5 sm:py-3.5 shadow-[0_0_35px_rgba(251,191,36,0.22)] backdrop-blur-md">
+          <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-black tracking-widest text-amber-300 uppercase">
+            <Sparkles className="h-4 w-4 text-amber-300 shrink-0" />
+            <span>結鏢瞄準目標 (CHECKOUT)</span>
+          </div>
+
+          <div className="flex items-center justify-center gap-2 sm:gap-3.5">
+            {checkout.map((step, i) => {
+              const targetHit = parseCheckoutTargetToHit(step)
+              const subtitle = getCheckoutTargetSubtitle(step, state.fatBull)
+              const isPrimary = i === 0
+
+              return (
+                <div key={`${step}-${i}`} className="flex items-center gap-2 sm:gap-3">
+                  <div className="flex flex-col items-center gap-1">
+                    {targetHit ? (
+                      <div
+                        className={`relative ${
+                          isPrimary
+                            ? 'w-[78px] sm:w-[100px] md:w-[114px]'
+                            : 'w-[68px] sm:w-[86px] md:w-[98px] opacity-90'
+                        }`}
+                      >
+                        <InteractiveDartboard
+                          activeHit={targetHit}
+                          roundDarts={EMPTY_DARTS}
+                          hitPulseKey={0}
+                          fatBull={state.fatBull}
+                          testedSegmentKeys={EMPTY_TESTED_KEYS}
+                          onSimulateHit={NOOP_HIT}
+                          onSimulateChange={NOOP_CHANGE}
+                          interactive={false}
+                          hideControls
+                          focusHit={targetHit}
+                          compactTarget
+                          primaryTarget={isPrimary}
+                        />
+                        <span
+                          className={`pointer-events-none absolute -top-2 -left-2 rounded-full px-1.5 py-0.5 text-[10px] font-black font-mono shadow ${
+                            isPrimary
+                              ? 'bg-amber-400 text-slate-950'
+                              : 'bg-slate-800 border border-amber-400/40 text-amber-200'
+                          }`}
+                        >
+                          {isPrimary ? 'NEXT' : `#${i + 1}`}
+                        </span>
+                      </div>
+                    ) : null}
+
+                    <span
+                      className={`rounded-lg px-2.5 py-0.5 text-sm sm:text-base md:text-lg font-black font-mono leading-tight shadow ${
+                        isPrimary
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-amber-500/25 border border-amber-400/50 text-amber-200'
+                      }`}
+                    >
+                      {step}
+                    </span>
+                    <span className="text-[10px] sm:text-xs font-bold text-slate-300 leading-none">
+                      {subtitle}
+                    </span>
+                  </div>
+
+                  {i < checkout.length - 1 && (
+                    <ArrowRight className="h-4 w-4 sm:h-5 sm:w-5 text-amber-300 shrink-0 -mt-5" />
+                  )}
+                </div>
+              )
+            })}
+          </div>
         </div>
       )}
     </div>
@@ -1594,6 +1750,8 @@ export function GamePlayView({
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                   系統快捷設定
                 </div>
+
+                <InGameVolumeSliders />
 
                 <button
                   type="button"

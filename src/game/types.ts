@@ -169,9 +169,11 @@ export interface BrickCell {
   /** Brick width & height in SVG units */
   w: number
   h: number
-  /** Material color tier (0=stone/cyan, 1=amber, 2=coral, 3=gold bonus) */
+  /** Material color tier (0..3 terracotta shade variation) */
   tier: number
-  /** True for bottom-arc bricks resting directly on the board rim foundation */
+  /** Special wall block type: standard masonry brick, explosive bomb brick, or wide steel girder */
+  kind?: 'brick' | 'bomb' | 'steel'
+  /** True for bottom-row bricks resting directly on the stone platform */
   isFoundation?: boolean
   status: 'intact' | 'smashed' | 'collapsed'
 }
@@ -218,6 +220,8 @@ export interface PartyState {
   lastImpactPoint: { x: number; y: number; radius: number } | null
   /** How many full walls have been cleared so far */
   wallsCleared: number
+  /** True when the last dart detonated a Wall Breaker bomb brick */
+  triggeredWallBomb?: boolean
 
   // --- Territory War (搶地盤) state ---
   /** Ownership & shields for 1..20 + 25 (BULL) */

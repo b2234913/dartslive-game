@@ -1,3 +1,5 @@
+import { createDartHit } from '../board/dartsliveProtocol'
+import type { DartHit } from '../board/types'
 import type { InOutRule } from './types'
 
 interface CandidateDart {
@@ -136,4 +138,56 @@ export function getCheckoutSuggestion(
   }
 
   return null
+}
+
+/**
+ * Converts a checkout label (e.g. "T20", "D16", "10", "BULL", "D-BULL") into a
+ * DartHit so the zoomed dartboard target preview can highlight & focus on the
+ * exact segment to aim for.
+ */
+export function parseCheckoutTargetToHit(label: string): DartHit | null {
+  const trimmed = label.trim().toUpperCase()
+  if (trimmed === 'D-BULL' || trimmed === 'DBULL') {
+    return createDartHit(25, 'INNER_BULL')
+  }
+  if (trimmed === 'BULL' || trimmed === 'S-BULL' || trimmed === 'SBULL') {
+    return createDartHit(25, 'OUTER_BULL')
+  }
+
+  const tripleMatch = /^T(\d{1,2})$/.exec(trimmed)
+  if (tripleMatch) {
+    const n = Number(tripleMatch[1])
+    if (n >= 1 && n <= 20) return createDartHit(n, 'TRIPLE')
+  }
+
+  const doubleMatch = /^D(\d{1,2})$/.exec(trimmed)
+  if (doubleMatch) {
+    const n = Number(doubleMatch[1])
+    if (n >= 1 && n <= 20) return createDartHit(n, 'DOUBLE')
+  }
+
+  const singleMatch = /^S?(\d{1,2})$/.exec(trimmed)
+  if (singleMatch) {
+    const n = Number(singleMatch[1])
+    if (n >= 1 && n <= 20) return createDartHit(n, 'OUTER_SINGLE')
+  }
+
+  return null
+}
+
+/**
+ * Short readable zone subtitle for a checkout step (e.g. "T20" -> "20 三倍區").
+ */
+export function getCheckoutTargetSubtitle(
+  label: string,
+  fatBull: boolean,
+): string {
+  const trimmed = label.trim().toUpperCase()
+  if (trimmed === 'D-BULL' || trimmed === 'DBULL') return '內紅心'
+  if (trimmed === 'BULL' || trimmed === 'S-BULL' || trimmed === 'SBULL') {
+    return fatBull ? '紅心 (50)' : '外紅心 (25)'
+  }
+  if (trimmed.startsWith('T')) return `${trimmed.slice(1)} 三倍`
+  if (trimmed.startsWith('D')) return `${trimmed.slice(1)} 雙倍`
+  return `${trimmed.replace(/^S/, '')} 單倍`
 }

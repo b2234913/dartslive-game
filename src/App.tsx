@@ -627,7 +627,17 @@ export default function App() {
           )
           return
         }
-        if (nextMatch.activeLeg.triggeredSmash && soundEnabledRef.current) {
+        if (nextMatch.activeLeg.triggeredWallBomb && soundEnabledRef.current) {
+          playExplosionSound()
+          if (nextMatch.activeLeg.lastCollapsedBrickIds.length > 0) {
+            playBrickCollapseSound(
+              nextMatch.activeLeg.lastCollapsedBrickIds.length,
+            )
+          }
+        } else if (
+          nextMatch.activeLeg.triggeredSmash &&
+          soundEnabledRef.current
+        ) {
           playBrickSmashSound()
           if (
             nextMatch.activeLeg.partyMode === 'brick_breaker' &&

@@ -301,12 +301,17 @@ function PirateBarrelStage({ state }: { state: PartyState }) {
   )
 }
 
-const BRICK_TIER_COLORS: Record<number, { fill: string; stroke: string }> = {
-  0: { fill: '#0284c7', stroke: '#7dd3fc' }, // Foundation cyan-blue stone
-  1: { fill: '#d97706', stroke: '#fde68a' }, // Mid amber brick
-  2: { fill: '#e11d48', stroke: '#fda4af' }, // Upper coral-red brick
-  3: { fill: '#ca8a04', stroke: '#fef08a' }, // Top gold crown brick
-}
+const BRICK_TERRACOTTA_SHADES: Array<{
+  fill: string
+  top: string
+  shadow: string
+  stroke: string
+}> = [
+  { fill: '#c84b26', top: '#ea7c4e', shadow: '#7c2410', stroke: '#4a1509' },
+  { fill: '#d85c2a', top: '#f2905c', shadow: '#8c2e12', stroke: '#54190a' },
+  { fill: '#b83f1f', top: '#dc6a42', shadow: '#6d1d0d', stroke: '#421107' },
+  { fill: '#cf5224', top: '#eb8552', shadow: '#842910', stroke: '#4c1609' },
+]
 
 function BrickBreakerStage({ state }: { state: PartyState }) {
   const intactCount = state.bricks.filter((b) => b.status === 'intact').length
@@ -323,28 +328,29 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
     (m, b) => Math.max(m, b.row),
     0,
   )
+  const bombBonus = state.triggeredWallBomb ? 250 : 0
   const lastDartPoints =
-    smashedBricks.length * 100 + collapsedBricks.length * 150
+    smashedBricks.length * 100 + collapsedBricks.length * 150 + bombBonus
   const hasHitEffect = smashedBricks.length > 0 || collapsedBricks.length > 0
 
   return (
     <div className="flex-1 min-h-0 flex flex-col items-center justify-center -translate-y-2 sm:-translate-y-3 px-4 sm:px-52 md:px-56 text-center">
       {/* Top Status Strip */}
       <div className="flex flex-wrap items-center justify-center gap-2 mb-1.5">
-        <span className="rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-3.5 py-1 text-xs sm:text-sm font-black font-mono text-cyan-200">
+        <span className="rounded-xl border border-orange-400/50 bg-orange-500/15 px-3.5 py-1 text-xs sm:text-sm font-black font-mono text-orange-200">
           剩餘磚塊 <strong className="text-white">{intactCount}</strong> /{' '}
           {totalBricks}
         </span>
         <span className="inline-flex items-center gap-1 rounded-xl border border-amber-400/45 bg-amber-500/15 px-3 py-1 text-xs sm:text-sm font-bold text-amber-200">
           <Zap className="h-3.5 w-3.5 text-amber-300" />
-          打斷下方支撐讓上層連鎖垮塌（垮落 +150/磚！）
+          打斷下方或引爆 💀 爆彈讓上層連鎖垮塌（垮落 +150/磚！）
         </span>
       </div>
 
-      {/* Circular Dartboard Wireframe Overlaid Directly Over 2D Structural Brick Wall */}
+      {/* Freestanding Castle Brick Wall + Prominent High-Contrast Circular Dartboard Overlay */}
       <div
         key={hasHitEffect ? `shake-${animKey}` : 'idle'}
-        className={`w-[min(86vw,64vh,520px)] aspect-square shrink-0 ${
+        className={`w-[min(88vw,65vh,530px)] aspect-square shrink-0 ${
           hasHitEffect ? 'animate-board-shake' : ''
         }`}
       >
@@ -353,118 +359,319 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
           className="w-full h-full drop-shadow-2xl overflow-visible"
         >
           <defs>
-            <clipPath id="brick-board-clip">
-              <circle cx={CX} cy={CY} r={195} />
+            <linearGradient id="wall-sky-bg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#1e3a5f" />
+              <stop offset="55%" stopColor="#264b6e" />
+              <stop offset="100%" stopColor="#1b2a3d" />
+            </linearGradient>
+            <linearGradient id="steel-girder-grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#94a3b8" />
+              <stop offset="45%" stopColor="#64748b" />
+              <stop offset="100%" stopColor="#334155" />
+            </linearGradient>
+            <clipPath id="wall-stage-frame">
+              <rect x="10" y="10" width="480" height="480" rx="26" />
             </clipPath>
           </defs>
 
-          {/* Outer Dartboard Rim */}
-          <circle
-            cx={CX}
-            cy={CY}
-            r={244}
-            fill="#070b14"
-            stroke="#38bdf8"
-            strokeOpacity="0.6"
-            strokeWidth="4"
-          />
-          <circle cx={CX} cy={CY} r={196} fill="#0a0f1d" />
+          {/* STAGE BACKDROP: Stylized Castle Courtyard Sky + Battlement Towers + Solid Stone Ground */}
+          <g clipPath="url(#wall-stage-frame)">
+            <rect x="10" y="10" width="480" height="480" fill="url(#wall-sky-bg)" />
 
-          {/* LAYER 1: Intact 2D Masonry Brick Wall Filling 100% Behind the Circular Dartboard */}
-          <g clipPath="url(#brick-board-clip)">
+            {/* Distant castle keep silhouettes (left, center, right) */}
+            <path
+              d="M 10 155 L 42 155 L 42 174 L 62 174 L 62 155 L 92 155 L 92 454 L 10 454 Z"
+              fill="#334155"
+              opacity="0.5"
+            />
+            <path
+              d="M 408 135 L 434 135 L 434 156 L 456 156 L 456 135 L 490 135 L 490 454 L 408 454 Z"
+              fill="#334155"
+              opacity="0.55"
+            />
+            <path
+              d="M 190 70 L 214 70 L 214 88 L 236 88 L 236 70 L 264 70 L 264 88 L 286 88 L 286 70 L 310 70 L 310 454 L 190 454 Z"
+              fill="#1e293b"
+              opacity="0.45"
+            />
+
+            {/* Subtle ground courtyard floor + dark foundation platform */}
+            <rect x="10" y="420" width="480" height="70" fill="#1e293b" />
+            <rect
+              x="10"
+              y="454"
+              width="480"
+              height="36"
+              fill="#0f172a"
+              stroke="#475569"
+              strokeWidth="2"
+            />
+            {/* Decorative dark iron wall spikes on platform sides */}
+            <polygon points="24,454 33,441 42,454" fill="#334155" />
+            <polygon points="458,454 467,441 476,454" fill="#334155" />
+          </g>
+
+          {/* Crisp Outer Stage Border */}
+          <rect
+            x="10"
+            y="10"
+            width="480"
+            height="480"
+            rx="26"
+            fill="none"
+            stroke="#38bdf8"
+            strokeOpacity="0.35"
+            strokeWidth="2.5"
+          />
+
+          {/* LAYER 1: Freestanding Rectangular Castle Brick Wall (UNCLIPPED — full bricks!) */}
+          <g>
             {state.bricks.map((b) => {
               if (b.status !== 'intact') return null
-              const col = BRICK_TIER_COLORS[b.tier] ?? BRICK_TIER_COLORS[0]
+              const bx = b.x - b.w / 2
+              const by = b.y - b.h / 2
+
+              // Steel Girder Block
+              if (b.kind === 'steel') {
+                return (
+                  <g key={b.id}>
+                    <rect
+                      x={bx}
+                      y={by}
+                      width={b.w}
+                      height={b.h}
+                      rx={4}
+                      fill="url(#steel-girder-grad)"
+                      stroke="#0f172a"
+                      strokeWidth="2"
+                    />
+                    <rect
+                      x={bx + 4}
+                      y={by + 5}
+                      width={b.w - 8}
+                      height={b.h - 10}
+                      rx={2}
+                      fill="none"
+                      stroke="#cbd5e1"
+                      strokeOpacity="0.45"
+                      strokeWidth="1.4"
+                    />
+                    {/* Truss diagonal ribs */}
+                    <path
+                      d={`M ${bx + 14} ${by + 8} L ${bx + 54} ${by + b.h - 8} M ${bx + 54} ${by + 8} L ${bx + 94} ${by + b.h - 8} M ${bx + 94} ${by + 8} L ${bx + 134} ${by + b.h - 8} M ${bx + 134} ${by + 8} L ${bx + b.w - 14} ${by + b.h - 8}`}
+                      stroke="#1e293b"
+                      strokeOpacity="0.55"
+                      strokeWidth="3"
+                    />
+                    {/* Metallic rivets */}
+                    {[0.08, 0.29, 0.5, 0.71, 0.92].map((t) => (
+                      <circle
+                        key={t}
+                        cx={bx + b.w * t}
+                        cy={b.y}
+                        r={3}
+                        fill="#e2e8f0"
+                        stroke="#1e293b"
+                        strokeWidth="1"
+                      />
+                    ))}
+                  </g>
+                )
+              }
+
+              // Explosive Skull Bomb Brick
+              if (b.kind === 'bomb') {
+                return (
+                  <g key={b.id}>
+                    <rect
+                      x={bx}
+                      y={by}
+                      width={b.w}
+                      height={b.h}
+                      rx={4}
+                      fill="#1e293b"
+                      stroke="#fbbf24"
+                      strokeWidth="2.4"
+                    />
+                    <rect
+                      x={bx + 3}
+                      y={by + 3}
+                      width={b.w - 6}
+                      height={b.h - 6}
+                      rx={2}
+                      fill="#0f172a"
+                    />
+                    {/* Glowing spark at top of bomb brick */}
+                    <circle
+                      cx={b.x}
+                      cy={by + 2}
+                      r={6}
+                      fill="#fde047"
+                      opacity="0.9"
+                    />
+                    <circle cx={b.x} cy={by + 2} r={3} fill="#ffffff" />
+                    <text
+                      x={b.x}
+                      y={b.y + 1}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize="24"
+                    >
+                      💀
+                    </text>
+                  </g>
+                )
+              }
+
+              // Standard Terracotta Masonry Brick with 3D Bevel + Bottom Shadow
+              const shade =
+                BRICK_TERRACOTTA_SHADES[
+                  b.tier % BRICK_TERRACOTTA_SHADES.length
+                ] ?? BRICK_TERRACOTTA_SHADES[0]
               return (
                 <g key={b.id}>
                   <rect
-                    x={b.x - b.w / 2}
-                    y={b.y - b.h / 2}
+                    x={bx}
+                    y={by}
                     width={b.w}
                     height={b.h}
-                    rx={5}
-                    fill={col.fill}
-                    fillOpacity={0.88}
-                    stroke={col.stroke}
-                    strokeWidth="1.5"
+                    rx={3.5}
+                    fill={shade.fill}
+                    stroke={shade.stroke}
+                    strokeWidth="1.8"
                   />
-                  {/* Subtle brick 3D top bevel highlight */}
-                  <line
-                    x1={b.x - b.w / 2 + 5}
-                    y1={b.y - b.h / 2 + 5}
-                    x2={b.x + b.w / 2 - 5}
-                    y2={b.y - b.h / 2 + 5}
-                    stroke="#ffffff"
-                    strokeOpacity="0.32"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
+                  {/* Top sunlit highlight bevel */}
+                  <rect
+                    x={bx + 2.5}
+                    y={by + 2.5}
+                    width={Math.max(4, b.w - 5)}
+                    height={4.5}
+                    rx={1.5}
+                    fill={shade.top}
+                    opacity="0.7"
+                  />
+                  {/* Bottom 3D shadow ledge */}
+                  <rect
+                    x={bx + 2}
+                    y={by + b.h - 6.5}
+                    width={Math.max(4, b.w - 4)}
+                    height={4.5}
+                    rx={1.5}
+                    fill={shade.shadow}
+                    opacity="0.75"
                   />
                 </g>
               )
             })}
           </g>
 
-          {/* LAYER 2: Semi-Transparent Circular Dartboard Wireframe Overlay for Aiming */}
+          {/* LAYER 2: High-Contrast Prominent Circular Dartboard Wireframe Overlay for Crystal-Clear Aiming */}
           <g className="pointer-events-none">
+            {/* Subtle translucent ring bands so Double / Triple / Bull zones pop immediately */}
+            <circle
+              cx={CX}
+              cy={CY}
+              r={185}
+              fill="none"
+              stroke="#38bdf8"
+              strokeOpacity="0.18"
+              strokeWidth="18"
+            />
+            <circle
+              cx={CX}
+              cy={CY}
+              r={113}
+              fill="none"
+              stroke="#facc15"
+              strokeOpacity="0.18"
+              strokeWidth="18"
+            />
+
+            {/* PASS A: Dark contrast halo underneath all spider wires & concentric rings */}
+            <g stroke="#020617" strokeOpacity="0.68" fill="none">
+              <circle cx={CX} cy={CY} r={194} strokeWidth="5.4" />
+              <circle cx={CX} cy={CY} r={176} strokeWidth="4.2" />
+              <circle cx={CX} cy={CY} r={122} strokeWidth="4.4" />
+              <circle cx={CX} cy={CY} r={104} strokeWidth="4.0" />
+              <circle cx={CX} cy={CY} r={30} strokeWidth="4.4" />
+              <circle cx={CX} cy={CY} r={13} strokeWidth="3.8" />
+              {BOARD_NUMBERS_CLOCKWISE.map((num, idx) => {
+                const wireAngle = idx * 18 - 9
+                const pIn = polarToCartesian(CX, CY, 30, wireAngle)
+                const pOut = polarToCartesian(CX, CY, 194, wireAngle)
+                return (
+                  <line
+                    key={`halo-${num}`}
+                    x1={pIn.x}
+                    y1={pIn.y}
+                    x2={pOut.x}
+                    y2={pOut.y}
+                    strokeWidth="3.4"
+                  />
+                )
+              })}
+            </g>
+
+            {/* PASS B: Crisp luminous foreground wires & highlighted Double / Triple / Bull rings */}
             <circle
               cx={CX}
               cy={CY}
               r={194}
               fill="none"
               stroke="#ffffff"
-              strokeOpacity="0.45"
-              strokeWidth="2"
+              strokeOpacity="0.96"
+              strokeWidth="2.8"
             />
             <circle
               cx={CX}
               cy={CY}
               r={176}
               fill="none"
-              stroke="#ffffff"
-              strokeOpacity="0.28"
-              strokeWidth="1.2"
+              stroke="#bae6fd"
+              strokeOpacity="0.9"
+              strokeWidth="1.9"
             />
             <circle
               cx={CX}
               cy={CY}
               r={122}
               fill="none"
-              stroke="#38bdf8"
-              strokeOpacity="0.42"
-              strokeWidth="1.6"
+              stroke="#fef08a"
+              strokeOpacity="0.95"
+              strokeWidth="2.2"
             />
             <circle
               cx={CX}
               cy={CY}
               r={104}
               fill="none"
-              stroke="#38bdf8"
-              strokeOpacity="0.32"
-              strokeWidth="1.2"
+              stroke="#fef08a"
+              strokeOpacity="0.88"
+              strokeWidth="1.8"
             />
             <circle
               cx={CX}
               cy={CY}
               r={30}
-              fill="rgba(239, 68, 68, 0.18)"
-              stroke="#f87171"
-              strokeOpacity="0.7"
-              strokeWidth="1.8"
+              fill="rgba(239, 68, 68, 0.24)"
+              stroke="#ffffff"
+              strokeOpacity="0.96"
+              strokeWidth="2.4"
             />
             <circle
               cx={CX}
               cy={CY}
               r={13}
               fill="rgba(15, 23, 42, 0.55)"
-              stroke="#fbbf24"
-              strokeWidth="1.8"
+              stroke="#fde047"
+              strokeWidth="2.2"
             />
 
             {BOARD_NUMBERS_CLOCKWISE.map((num, idx) => {
               const wireAngle = idx * 18 - 9
               const pIn = polarToCartesian(CX, CY, 30, wireAngle)
               const pOut = polarToCartesian(CX, CY, 194, wireAngle)
-              const numPos = polarToCartesian(CX, CY, 219, idx * 18)
+              const numPos = polarToCartesian(CX, CY, 214, idx * 18)
               return (
                 <g key={num}>
                   <line
@@ -473,18 +680,22 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
                     x2={pOut.x}
                     y2={pOut.y}
                     stroke="#ffffff"
-                    strokeOpacity="0.28"
-                    strokeWidth="1.1"
+                    strokeOpacity="0.88"
+                    strokeWidth="1.7"
                   />
+                  {/* High-contrast outlined dartboard numbers */}
                   <text
                     x={numPos.x}
                     y={numPos.y}
                     textAnchor="middle"
                     dominantBaseline="central"
-                    fontSize="19"
+                    fontSize="21"
                     fontWeight="900"
                     fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-                    fill="#e2e8f0"
+                    fill="#ffffff"
+                    stroke="#020617"
+                    strokeWidth="6"
+                    paintOrder="stroke"
                   >
                     {num}
                   </text>
@@ -497,14 +708,21 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
           <g className="pointer-events-none">
             {/* Directly smashed bricks explode into 4 spinning shards each! */}
             {smashedBricks.map((b) => {
-              const col = BRICK_TIER_COLORS[b.tier] ?? BRICK_TIER_COLORS[0]
-              const sw = b.w * 0.44
+              const fillColor =
+                b.kind === 'steel'
+                  ? '#64748b'
+                  : b.kind === 'bomb'
+                    ? '#f59e0b'
+                    : (BRICK_TERRACOTTA_SHADES[
+                        b.tier % BRICK_TERRACOTTA_SHADES.length
+                      ]?.fill ?? '#c84b26')
+              const sw = Math.min(34, b.w * 0.44)
               const sh = b.h * 0.44
               const shards = [
-                { ox: -sw * 0.55, oy: -sh * 0.55, dx: -34, dy: -36, rot: -145 },
-                { ox: sw * 0.55, oy: -sh * 0.55, dx: 36, dy: -32, rot: 155 },
-                { ox: -sw * 0.55, oy: sh * 0.55, dx: -26, dy: -8, rot: -110 },
-                { ox: sw * 0.55, oy: sh * 0.55, dx: 28, dy: -6, rot: 120 },
+                { ox: -sw * 0.55, oy: -sh * 0.55, dx: -36, dy: -38, rot: -145 },
+                { ox: sw * 0.55, oy: -sh * 0.55, dx: 38, dy: -34, rot: 155 },
+                { ox: -sw * 0.55, oy: sh * 0.55, dx: -28, dy: -8, rot: -110 },
+                { ox: sw * 0.55, oy: sh * 0.55, dx: 30, dy: -6, rot: 120 },
               ]
               return (
                 <g key={`shards-${b.id}-${animKey}`}>
@@ -516,9 +734,9 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
                       width={sw}
                       height={sh}
                       rx={3}
-                      fill={col.fill}
-                      stroke="#ffffff"
-                      strokeWidth="1.4"
+                      fill={fillColor}
+                      stroke="#fef08a"
+                      strokeWidth="1.5"
                       className="animate-brick-shard"
                       style={
                         {
@@ -535,11 +753,17 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
 
             {/* Structurally collapsed bricks wobble & tumble down row-by-row with gravity! */}
             {collapsedBricks.map((b) => {
-              const col = BRICK_TIER_COLORS[b.tier] ?? BRICK_TIER_COLORS[0]
-              // Deterministic pseudo-random tumble direction per brick
+              const fillColor =
+                b.kind === 'steel'
+                  ? '#64748b'
+                  : b.kind === 'bomb'
+                    ? '#1e293b'
+                    : (BRICK_TERRACOTTA_SHADES[
+                        b.tier % BRICK_TERRACOTTA_SHADES.length
+                      ]?.fill ?? '#c84b26')
               const dir = (b.row + b.col) % 2 === 0 ? 1 : -1
-              const dx = dir * (14 + ((b.col * 9) % 22))
-              const rot = dir * (28 + ((b.row * 13 + b.col * 7) % 34))
+              const dx = dir * (16 + ((b.col * 9) % 24))
+              const rot = dir * (28 + ((b.row * 13 + b.col * 7) % 36))
               const delayMs = Math.max(0, maxCollapsedRow - b.row) * 75
               return (
                 <g
@@ -558,8 +782,8 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
                     y={b.y - b.h / 2}
                     width={b.w}
                     height={b.h}
-                    rx={5}
-                    fill={col.fill}
+                    rx={4}
+                    fill={fillColor}
                     stroke="#fef08a"
                     strokeWidth="2.2"
                   />
@@ -568,7 +792,7 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
                     d={`M ${b.x - 8} ${b.y - b.h / 2 + 4} L ${b.x + 2} ${b.y} L ${b.x - 4} ${b.y + b.h / 2 - 4}`}
                     fill="none"
                     stroke="#ffffff"
-                    strokeOpacity="0.7"
+                    strokeOpacity="0.75"
                     strokeWidth="1.8"
                   />
                 </g>
@@ -581,16 +805,24 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
                 <circle
                   cx={state.lastImpactPoint.x}
                   cy={state.lastImpactPoint.y}
-                  r={state.lastImpactPoint.radius}
-                  fill="rgba(251, 191, 36, 0.2)"
-                  stroke="#fde047"
-                  strokeWidth="3.5"
+                  r={
+                    state.triggeredWallBomb
+                      ? 95
+                      : state.lastImpactPoint.radius
+                  }
+                  fill={
+                    state.triggeredWallBomb
+                      ? 'rgba(249, 115, 22, 0.32)'
+                      : 'rgba(251, 191, 36, 0.22)'
+                  }
+                  stroke={state.triggeredWallBomb ? '#fb923c' : '#fde047'}
+                  strokeWidth={state.triggeredWallBomb ? '5' : '3.5'}
                   className="animate-shockwave"
                 />
                 <circle
                   cx={state.lastImpactPoint.x}
                   cy={state.lastImpactPoint.y}
-                  r={6}
+                  r={6.5}
                   fill="#ffffff"
                   stroke="#ef4444"
                   strokeWidth="3"
@@ -599,14 +831,24 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
                   <g className="animate-score-float">
                     <text
                       x={state.lastImpactPoint.x}
-                      y={Math.max(46, state.lastImpactPoint.y - 24)}
+                      y={Math.max(48, state.lastImpactPoint.y - 24)}
                       textAnchor="middle"
-                      fontSize={collapsedBricks.length > 0 ? '30' : '24'}
+                      fontSize={
+                        state.triggeredWallBomb || collapsedBricks.length > 0
+                          ? '32'
+                          : '24'
+                      }
                       fontWeight="900"
                       fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-                      fill={collapsedBricks.length > 0 ? '#fde047' : '#ffffff'}
+                      fill={
+                        state.triggeredWallBomb
+                          ? '#fb923c'
+                          : collapsedBricks.length > 0
+                            ? '#fde047'
+                            : '#ffffff'
+                      }
                       stroke="#0f172a"
-                      strokeWidth="5"
+                      strokeWidth="5.5"
                       paintOrder="stroke"
                     >
                       +{lastDartPoints}
@@ -621,7 +863,7 @@ function BrickBreakerStage({ state }: { state: PartyState }) {
 
       <ActionBanner
         text={state.lastActionBanner}
-        boom={state.triggeredBoom}
+        boom={Boolean(state.triggeredBoom || state.triggeredWallBomb)}
         smash={state.triggeredSmash}
       />
     </div>

@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useId, useState, type CSSProperties } from 'react'
 import {
   BOARD_NUMBERS_CLOCKWISE,
   createDartHit,
@@ -23,6 +23,10 @@ interface InteractiveDartboardProps {
   hideControls?: boolean
   /** When set, zooms the SVG camera closely into the hit segment area */
   focusHit?: DartHit | null
+  /** Compact glowing checkout-target preview mode (amber highlight + crosshair reticle) */
+  compactTarget?: boolean
+  /** Highlight border emphasis for the primary/next dart in a checkout sequence */
+  primaryTarget?: boolean
 }
 
 const CX = 250
@@ -197,8 +201,13 @@ export function InteractiveDartboard({
   interactive = true,
   hideControls = false,
   focusHit = null,
+  compactTarget = false,
+  primaryTarget = false,
 }: InteractiveDartboardProps) {
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null)
+  const rawFilterId = useId().replace(/:/g, '')
+  const glowFilterId = `hit-glow-${rawFilterId}`
+  const pinShadowId = `pin-shadow-${rawFilterId}`
 
   const handleSegmentClick = (number: number, ring: SegmentRing) => {
     if (!interactive) return
@@ -206,8 +215,31 @@ export function InteractiveDartboard({
     onSimulateHit(createDartHit(number, ring, code))
   }
 
-  const isHighlighted = (number: number, ring: SegmentRing) =>
-    activeHit?.number === number && activeHit?.ring === ring
+  const isHighlighted = (number: number, ring: SegmentRing) => {
+    if (!activeHit) return false
+    if (activeHit.number === number && activeHit.ring === ring) return true
+    if (compactTarget) {
+      // In Fat Bull checkout ("BULL"), both Outer & Inner Bull score 50
+      if (
+        fatBull &&
+        activeHit.number === 25 &&
+        activeHit.ring === 'OUTER_BULL' &&
+        number === 25 &&
+        ring === 'INNER_BULL'
+      ) {
+        return true
+      }
+      // For Single checkout targets (e.g. "10"), highlight both inner & outer single areas
+      if (
+        activeHit.number === number &&
+        activeHit.ring === 'OUTER_SINGLE' &&
+        ring === 'INNER_SINGLE'
+      ) {
+        return true
+      }
+    }
+    return false
+  }
 
   // Compute pinned dart positions for all darts in the current round
   const pinnedDarts: Array<{
@@ -272,33 +304,49 @@ export function InteractiveDartboard({
     return `${minX.toFixed(1)} ${minY.toFixed(1)} ${zoomSize} ${zoomSize}`
   })()
 
+  const highlightColor = compactTarget ? '#fbbf24' : '#22d3ee'
+  const glowUrl = `url(#${glowFilterId})`
+  const pinShadowUrl = `url(#${pinShadowId})`
+
   return (
-    <div className="flex flex-col items-center gap-3">
+    <div
+      className={
+        compactTarget ? 'w-full' : 'flex flex-col items-center gap-3'
+      }
+    >
       <div
         key={shouldShake ? `shake-${hitPulseKey}` : 'steady'}
         className={`relative w-full ${
-          focusHit ? 'max-w-[380px]' : 'max-w-[440px]'
+          compactTarget
+            ? ''
+            : focusHit
+              ? 'max-w-[380px]'
+              : 'max-w-[440px]'
         } aspect-square select-none ${shouldShake ? 'animate-board-shake' : ''}`}
       >
         <svg
           viewBox={computedViewBox}
-          className={`w-full h-full drop-shadow-[0_18px_38px_rgba(0,0,0,0.65)] ${
-            focusHit
-              ? 'rounded-3xl border-2 border-cyan-400/60 bg-slate-950 overflow-hidden shadow-[0_0_50px_rgba(34,211,238,0.3)]'
-              : 'overflow-visible'
+          className={`w-full h-full ${
+            compactTarget
+              ? primaryTarget
+                ? 'rounded-2xl border-2 border-amber-300 bg-slate-950 overflow-hidden shadow-[0_0_24px_rgba(251,191,36,0.45)]'
+                : 'rounded-2xl border border-amber-400/50 bg-slate-950 overflow-hidden shadow-lg'
+              : focusHit
+                ? 'drop-shadow-[0_18px_38px_rgba(0,0,0,0.65)] rounded-3xl border-2 border-cyan-400/60 bg-slate-950 overflow-hidden shadow-[0_0_50px_rgba(34,211,238,0.3)]'
+                : 'drop-shadow-[0_18px_38px_rgba(0,0,0,0.65)] overflow-visible'
           }`}
           role="img"
           aria-label="DARTSLIVE Home 互動式飛鏢靶盤"
         >
           <defs>
-            <filter id="hit-glow" x="-30%" y="-30%" width="160%" height="160%">
+            <filter id={glowFilterId} x="-30%" y="-30%" width="160%" height="160%">
               <feGaussianBlur stdDeviation="4" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
-            <filter id="pin-shadow" x="-50%" y="-50%" width="200%" height="200%">
+            <filter id={pinShadowId} x="-50%" y="-50%" width="200%" height="200%">
               <feDropShadow dx="2" dy="4" stdDeviation="2.5" floodColor="#000" floodOpacity="0.65" />
             </filter>
           </defs>
@@ -375,7 +423,7 @@ export function InteractiveDartboard({
                 {rings.map(({ ring, rInner, rOuter, baseFill, label }) => {
                   const active = isHighlighted(num, ring)
                   const tested = testedSegmentKeys.has(getSegmentKey(num, ring))
-                  const fill = active ? '#22d3ee' : baseFill
+                  const fill = active ? highlightColor : baseFill
 
                   return (
                     <path
@@ -389,9 +437,9 @@ export function InteractiveDartboard({
                         endAngle,
                       )}
                       fill={fill}
-                      stroke={tested ? '#10b981' : '#334155'}
-                      strokeWidth={active ? 2.5 : tested ? 1.4 : 0.9}
-                      filter={active ? 'url(#hit-glow)' : undefined}
+                      stroke={active ? '#ffffff' : tested ? '#10b981' : '#334155'}
+                      strokeWidth={active ? 2.6 : tested ? 1.4 : 0.9}
+                      filter={active ? glowUrl : undefined}
                       className={
                         interactive
                           ? 'cursor-pointer transition-opacity hover:opacity-80'
@@ -409,9 +457,9 @@ export function InteractiveDartboard({
                   y={numPos.y}
                   textAnchor="middle"
                   dominantBaseline="central"
-                  fill={activeHit?.number === num ? '#22d3ee' : '#cbd5e1'}
-                  fontSize="16"
-                  fontWeight="700"
+                  fill={activeHit?.number === num ? highlightColor : '#cbd5e1'}
+                  fontSize={compactTarget ? '20' : '16'}
+                  fontWeight="900"
                   className="pointer-events-none select-none"
                 >
                   {num}
@@ -425,14 +473,16 @@ export function InteractiveDartboard({
             cx={CX}
             cy={CY}
             r={R_OUTER_BULL}
-            fill={isHighlighted(25, 'OUTER_BULL') ? '#22d3ee' : '#dc2626'}
+            fill={isHighlighted(25, 'OUTER_BULL') ? highlightColor : '#dc2626'}
             stroke={
-              testedSegmentKeys.has(getSegmentKey(25, 'OUTER_BULL'))
-                ? '#10b981'
-                : '#475569'
+              isHighlighted(25, 'OUTER_BULL')
+                ? '#ffffff'
+                : testedSegmentKeys.has(getSegmentKey(25, 'OUTER_BULL'))
+                  ? '#10b981'
+                  : '#475569'
             }
-            strokeWidth={isHighlighted(25, 'OUTER_BULL') ? 2.5 : 1.5}
-            filter={isHighlighted(25, 'OUTER_BULL') ? 'url(#hit-glow)' : undefined}
+            strokeWidth={isHighlighted(25, 'OUTER_BULL') ? 2.6 : 1.5}
+            filter={isHighlighted(25, 'OUTER_BULL') ? glowUrl : undefined}
             className={interactive ? 'cursor-pointer hover:opacity-85' : ''}
             onClick={() => handleSegmentClick(25, 'OUTER_BULL')}
             onMouseEnter={() => setHoveredLabel('S-BULL (外紅心)')}
@@ -444,19 +494,89 @@ export function InteractiveDartboard({
             cx={CX}
             cy={CY}
             r={R_INNER_BULL}
-            fill={isHighlighted(25, 'INNER_BULL') ? '#22d3ee' : '#090d16'}
+            fill={isHighlighted(25, 'INNER_BULL') ? highlightColor : '#090d16'}
             stroke={
-              testedSegmentKeys.has(getSegmentKey(25, 'INNER_BULL'))
-                ? '#10b981'
-                : '#94a3b8'
+              isHighlighted(25, 'INNER_BULL')
+                ? '#ffffff'
+                : testedSegmentKeys.has(getSegmentKey(25, 'INNER_BULL'))
+                  ? '#10b981'
+                  : '#94a3b8'
             }
-            strokeWidth={isHighlighted(25, 'INNER_BULL') ? 2.5 : 1.4}
-            filter={isHighlighted(25, 'INNER_BULL') ? 'url(#hit-glow)' : undefined}
+            strokeWidth={isHighlighted(25, 'INNER_BULL') ? 2.6 : 1.4}
+            filter={isHighlighted(25, 'INNER_BULL') ? glowUrl : undefined}
             className={interactive ? 'cursor-pointer hover:opacity-85' : ''}
             onClick={() => handleSegmentClick(25, 'INNER_BULL')}
             onMouseEnter={() => setHoveredLabel('D-BULL (內紅心)')}
             onMouseLeave={() => setHoveredLabel(null)}
           />
+
+          {/* === CHECKOUT AIMING TARGET RETICLE (compactTarget mode) === */}
+          {compactTarget && impactPoint && (
+            <g className="pointer-events-none">
+              <circle
+                cx={impactPoint.x}
+                cy={impactPoint.y}
+                r={15}
+                fill="none"
+                stroke="#020617"
+                strokeWidth="5"
+                strokeOpacity="0.7"
+              />
+              <circle
+                cx={impactPoint.x}
+                cy={impactPoint.y}
+                r={15}
+                fill="none"
+                stroke="#ffffff"
+                strokeWidth="2.5"
+                filter={glowUrl}
+              />
+              <line
+                x1={impactPoint.x - 22}
+                y1={impactPoint.y}
+                x2={impactPoint.x - 9}
+                y2={impactPoint.y}
+                stroke="#ffffff"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+              />
+              <line
+                x1={impactPoint.x + 9}
+                y1={impactPoint.y}
+                x2={impactPoint.x + 22}
+                y2={impactPoint.y}
+                stroke="#ffffff"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+              />
+              <line
+                x1={impactPoint.x}
+                y1={impactPoint.y - 22}
+                x2={impactPoint.x}
+                y2={impactPoint.y - 9}
+                stroke="#ffffff"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+              />
+              <line
+                x1={impactPoint.x}
+                y1={impactPoint.y + 9}
+                x2={impactPoint.x}
+                y2={impactPoint.y + 22}
+                stroke="#ffffff"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+              />
+              <circle
+                cx={impactPoint.x}
+                cy={impactPoint.y}
+                r={4.2}
+                fill="#ef4444"
+                stroke="#ffffff"
+                strokeWidth="2"
+              />
+            </g>
+          )}
 
           {/* === IMPACT VFX LAYER (shockwaves + sparks + floating score) === */}
           {impactPoint && impactStyle && hitPulseKey > 0 && (
@@ -474,7 +594,7 @@ export function InteractiveDartboard({
                   fill="none"
                   stroke={idx % 2 === 0 ? impactStyle.primary : impactStyle.secondary}
                   strokeWidth={idx === 0 ? 4 : 2.5}
-                  filter="url(#hit-glow)"
+                  filter={glowUrl}
                   className="animate-shockwave"
                   style={{ animationDelay: `${idx * 75}ms` }}
                 />
@@ -499,7 +619,7 @@ export function InteractiveDartboard({
                     cy={impactPoint.y}
                     r={idx % 2 === 0 ? 3.5 : 2.4}
                     fill={idx % 2 === 0 ? impactStyle.secondary : impactStyle.primary}
-                    filter="url(#hit-glow)"
+                    filter={glowUrl}
                     className="animate-spark"
                     style={sparkStyle}
                   />
@@ -558,7 +678,7 @@ export function InteractiveDartboard({
                 >
                   <g
                     className={pin.isLatest ? 'animate-dart-fly' : ''}
-                    filter="url(#pin-shadow)"
+                    filter={pinShadowUrl}
                   >
                     {/* Glowing tip impact point */}
                     <circle

@@ -1,13 +1,20 @@
-import { Play, RotateCcw, Upload, Volume2, X } from 'lucide-react'
+import { Mic, Play, RotateCcw, Upload, Volume2, X } from 'lucide-react'
 import { useState } from 'react'
+import {
+  getVoiceVolume,
+  setVoiceVolume,
+  speakEnglish,
+} from '../utils/announcer'
 import {
   clearAllCustomSounds,
   clearCustomSound,
   getCustomSoundSlots,
+  getSfxVolume,
   getSoundPreset,
   playAwardFanfare,
   playSlotSound,
   saveCustomSound,
+  setSfxVolume,
   setSoundPreset,
   SOUND_PRESETS,
   SOUND_SLOT_META,
@@ -24,13 +31,32 @@ const PRESETS = SOUND_PRESETS
 const SLOTS = SOUND_SLOT_META
 
 export function SoundSettingsModal({ open, onClose }: SoundSettingsModalProps) {
+  if (!open) return null
+  return <SoundSettingsDialog onClose={onClose} />
+}
+
+function SoundSettingsDialog({ onClose }: { onClose: () => void }) {
   const [preset, setPresetState] = useState<SoundPreset>(() => getSoundPreset())
   const [customSlots, setCustomSlots] = useState<SoundSlot[]>(() =>
     getCustomSoundSlots(),
   )
+  const [voiceVol, setVoiceVol] = useState<number>(() =>
+    Math.round(getVoiceVolume() * 100),
+  )
+  const [sfxVol, setSfxVol] = useState<number>(() =>
+    Math.round(getSfxVolume() * 100),
+  )
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
 
-  if (!open) return null
+  const handleVoiceVolumeChange = (pct: number) => {
+    setVoiceVol(pct)
+    setVoiceVolume(pct / 100)
+  }
+
+  const handleSfxVolumeChange = (pct: number) => {
+    setSfxVol(pct)
+    setSfxVolume(pct / 100)
+  }
 
   const handleSelectPreset = (next: SoundPreset) => {
     setSoundPreset(next)
@@ -90,6 +116,79 @@ export function SoundSettingsModal({ open, onClose }: SoundSettingsModalProps) {
           >
             <X className="h-5 w-5" />
           </button>
+        </div>
+
+        {/* Independent Volume Mixer: Voice Announcer & Hit SFX */}
+        <div className="border-b border-slate-800 bg-slate-950/85 px-5 py-3.5 space-y-2.5">
+          <div className="text-xs font-semibold text-cyan-300">
+            獨立音量調節（自動儲存）
+          </div>
+
+          {/* Voice Announcer Volume */}
+          <div className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/80 px-3 py-2">
+            <Mic className="h-4 w-4 text-emerald-400 shrink-0" />
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between text-xs mb-1">
+                <span className="font-bold text-slate-200">
+                  播報分數人聲（Voice）
+                </span>
+                <span className="font-mono font-bold text-emerald-300">
+                  {voiceVol}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={voiceVol}
+                onChange={(e) => handleVoiceVolumeChange(Number(e.target.value))}
+                aria-label="播報分數人聲音量"
+                className="w-full accent-emerald-400 cursor-pointer h-1.5"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => speakEnglish('One hundred')}
+              className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25 active:scale-95 transition"
+            >
+              <Play className="h-3 w-3" />
+              試聽
+            </button>
+          </div>
+
+          {/* Hit & Zone Effects SFX Volume */}
+          <div className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/80 px-3 py-2">
+            <Volume2 className="h-4 w-4 text-cyan-400 shrink-0" />
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between text-xs mb-1">
+                <span className="font-bold text-slate-200">
+                  命中區塊特效音（SFX）
+                </span>
+                <span className="font-mono font-bold text-cyan-300">
+                  {sfxVol}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={sfxVol}
+                onChange={(e) => handleSfxVolumeChange(Number(e.target.value))}
+                aria-label="命中區塊特效音量"
+                className="w-full accent-cyan-400 cursor-pointer h-1.5"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => playSlotSound('triple')}
+              className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1.5 text-[11px] font-bold text-cyan-200 hover:bg-cyan-500/25 active:scale-95 transition"
+            >
+              <Play className="h-3 w-3" />
+              試聽
+            </button>
+          </div>
         </div>
 
         {/* Pinned Built-in Sound Style Preset Switcher (always visible) */}

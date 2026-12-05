@@ -95,16 +95,56 @@ export const SOUND_SLOT_META: Array<{
 
 const STORAGE_KEY = 'dartslive_custom_sounds_v1'
 const PRESET_STORAGE_KEY = 'dartslive_sound_preset_v1'
+const SFX_VOLUME_STORAGE_KEY = 'dartslive_sfx_volume_v1'
 const MAX_CLIP_BYTES = 512 * 1024 // 512 KB per global custom hit SFX clip
 export const MAX_USER_CLIP_BYTES = 320 * 1024 // 320 KB per per-user custom SFX clip
 
 let audioCtx: AudioContext | null = null
 let masterCompressor: DynamicsCompressorNode | null = null
+let masterSfxGain: GainNode | null = null
 const decodedCustomBuffers = new Map<SoundSlot, AudioBuffer>()
 const decodedDataUrlBuffers = new Map<string, AudioBuffer>()
 let customDataUrls: Partial<Record<SoundSlot, string>> = {}
 let customLoaded = false
 let currentPreset: SoundPreset | null = null
+let currentSfxVolume: number | null = null
+
+function clampVolume(v: number): number {
+  if (!Number.isFinite(v)) return 1
+  return Math.max(0, Math.min(1, v))
+}
+
+export function getSfxVolume(): number {
+  if (currentSfxVolume !== null) return currentSfxVolume
+  if (typeof window !== 'undefined') {
+    const raw = window.localStorage.getItem(SFX_VOLUME_STORAGE_KEY)
+    if (raw !== null) {
+      const parsed = Number(raw)
+      if (Number.isFinite(parsed)) {
+        currentSfxVolume = clampVolume(parsed)
+        return currentSfxVolume
+      }
+    }
+  }
+  currentSfxVolume = 1
+  return currentSfxVolume
+}
+
+export function setSfxVolume(volume: number): number {
+  const clamped = clampVolume(volume)
+  currentSfxVolume = clamped
+  if (audioCtx && masterSfxGain) {
+    masterSfxGain.gain.setTargetAtTime(clamped, audioCtx.currentTime, 0.015)
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(SFX_VOLUME_STORAGE_KEY, String(clamped))
+    } catch {
+      // Ignore storage error
+    }
+  }
+  return clamped
+}
 
 export function getSoundPreset(): SoundPreset {
   if (currentPreset) return currentPreset
@@ -149,7 +189,12 @@ function getAudioEngine(): {
     masterCompressor.ratio.setValueAtTime(6, audioCtx.currentTime)
     masterCompressor.attack.setValueAtTime(0.003, audioCtx.currentTime)
     masterCompressor.release.setValueAtTime(0.18, audioCtx.currentTime)
-    masterCompressor.connect(audioCtx.destination)
+
+    masterSfxGain = audioCtx.createGain()
+    masterSfxGain.gain.setValueAtTime(getSfxVolume(), audioCtx.currentTime)
+
+    masterCompressor.connect(masterSfxGain)
+    masterSfxGain.connect(audioCtx.destination)
   }
 
   if (audioCtx.state === 'suspended') {
