@@ -1035,8 +1035,14 @@ export default function App() {
     handleMatchNextPlayer,
   ])
 
+  const isInActiveGame = activeView === 'games' && match !== null
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+    <div
+      className={`${
+        isInActiveGame ? 'h-dvh overflow-hidden' : 'min-h-screen'
+      } bg-slate-950 text-slate-100 flex flex-col`}
+    >
       {/* Floating Arcade Award Banner */}
       <AwardOverlay
         award={activeAward?.award ?? null}
@@ -1078,8 +1084,12 @@ export default function App() {
       />
 
       {/* Top Navbar */}
-      <header className="sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
-        <div className="mx-auto max-w-7xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <header className="shrink-0 sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
+        <div
+          className={`mx-auto max-w-7xl px-3 sm:px-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3 ${
+            isInActiveGame ? 'py-1.5' : 'py-2.5'
+          }`}
+        >
           <div className="flex items-center gap-3">
             <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
               <Radio className="h-5 w-5 text-white" />
@@ -1232,9 +1242,16 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 space-y-5">
-        {/* Compact one-tap BLE connect banner if disconnected */}
-        {selectedMode === 'bluetooth' &&
+      <main
+        className={
+          isInActiveGame
+            ? 'mx-auto w-full max-w-7xl flex-1 min-h-0 overflow-hidden px-2 sm:px-4 py-2 flex flex-col'
+            : 'mx-auto w-full max-w-7xl flex-1 px-4 py-5 space-y-5'
+        }
+      >
+        {/* Compact one-tap BLE connect banner if disconnected (hidden in full-screen game since header has one-tap BLE badge) */}
+        {!isInActiveGame &&
+          selectedMode === 'bluetooth' &&
           webBleSupported &&
           secureContext &&
           connection.status !== 'connected' && (

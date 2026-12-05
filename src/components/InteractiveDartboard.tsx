@@ -21,6 +21,8 @@ interface InteractiveDartboardProps {
   onSimulateChange: () => void
   interactive?: boolean
   hideControls?: boolean
+  /** When set, zooms the SVG camera closely into the hit segment area */
+  focusHit?: DartHit | null
 }
 
 const CX = 250
@@ -194,6 +196,7 @@ export function InteractiveDartboard({
   onSimulateChange,
   interactive = true,
   hideControls = false,
+  focusHit = null,
 }: InteractiveDartboardProps) {
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null)
 
@@ -247,17 +250,43 @@ export function InteractiveDartboard({
   const impactStyle = impactPoint ? getImpactStyle(impactPoint.hit) : null
   const shouldShake = Boolean(impactStyle?.shake && hitPulseKey > 0)
 
+  // Compute zoomed SVG viewBox centered tightly on the hit segment when focusHit is provided
+  const computedViewBox = (() => {
+    if (!focusHit || focusHit.ring === 'MISS') return '0 0 500 500'
+    const pt =
+      latestPin &&
+      latestPin.hit.number === focusHit.number &&
+      latestPin.hit.ring === focusHit.ring
+        ? { x: latestPin.x, y: latestPin.y }
+        : getHitPoint(focusHit, 0)
+    if (!pt) return '0 0 500 500'
+
+    // Tighter zoom for Bulls (~170x170), wedge zoom (~205x205) so number + rings are huge and crystal clear
+    const zoomSize =
+      focusHit.ring === 'INNER_BULL' || focusHit.ring === 'OUTER_BULL'
+        ? 168
+        : 204
+    const half = zoomSize / 2
+    const minX = Math.max(-18, Math.min(500 - zoomSize + 18, pt.x - half))
+    const minY = Math.max(-18, Math.min(500 - zoomSize + 18, pt.y - half))
+    return `${minX.toFixed(1)} ${minY.toFixed(1)} ${zoomSize} ${zoomSize}`
+  })()
+
   return (
     <div className="flex flex-col items-center gap-3">
       <div
         key={shouldShake ? `shake-${hitPulseKey}` : 'steady'}
-        className={`relative w-full max-w-[440px] aspect-square select-none ${
-          shouldShake ? 'animate-board-shake' : ''
-        }`}
+        className={`relative w-full ${
+          focusHit ? 'max-w-[380px]' : 'max-w-[440px]'
+        } aspect-square select-none ${shouldShake ? 'animate-board-shake' : ''}`}
       >
         <svg
-          viewBox="0 0 500 500"
-          className="w-full h-full drop-shadow-[0_18px_38px_rgba(0,0,0,0.65)] overflow-visible"
+          viewBox={computedViewBox}
+          className={`w-full h-full drop-shadow-[0_18px_38px_rgba(0,0,0,0.65)] ${
+            focusHit
+              ? 'rounded-3xl border-2 border-cyan-400/60 bg-slate-950 overflow-hidden shadow-[0_0_50px_rgba(34,211,238,0.3)]'
+              : 'overflow-visible'
+          }`}
           role="img"
           aria-label="DARTSLIVE Home 互動式飛鏢靶盤"
         >
