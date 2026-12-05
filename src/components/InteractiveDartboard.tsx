@@ -20,6 +20,7 @@ interface InteractiveDartboardProps {
   onSimulateHit: (hit: DartHit) => void
   onSimulateChange: () => void
   interactive?: boolean
+  hideControls?: boolean
 }
 
 const CX = 250
@@ -192,6 +193,7 @@ export function InteractiveDartboard({
   onSimulateHit,
   onSimulateChange,
   interactive = true,
+  hideControls = false,
 }: InteractiveDartboardProps) {
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null)
 
@@ -590,22 +592,24 @@ export function InteractiveDartboard({
       </div>
 
       {/* Quick physical/mock controls below dartboard */}
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <button
-          type="button"
-          onClick={() => onSimulateHit(createDartHit(0, 'MISS'))}
-          className="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800 hover:text-white active:scale-95 transition"
-        >
-          模擬 MISS (0分)
-        </button>
-        <button
-          type="button"
-          onClick={onSimulateChange}
-          className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 active:scale-95 transition"
-        >
-          模擬實體 CHANGE 換人鍵 (0x54)
-        </button>
-      </div>
+      {!hideControls && (
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => onSimulateHit(createDartHit(0, 'MISS'))}
+            className="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800 hover:text-white active:scale-95 transition"
+          >
+            模擬 MISS (0分)
+          </button>
+          <button
+            type="button"
+            onClick={onSimulateChange}
+            className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 active:scale-95 transition"
+          >
+            模擬實體 CHANGE 換人鍵 (0x54)
+          </button>
+        </div>
+      )}
     </div>
   )
 }

@@ -142,3 +142,33 @@
 .animate-board-shake {
   animation: board-shake 240ms ease-out;
 }
+
+@keyframes hit-stage-pop {
+  0% {
+    transform: scale(0.86);
+    opacity: 0;
+  }
+  18% {
+    transform: scale(1.02);
+    opacity: 1;
+  }
+  82% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.96);
+    opacity: 0;
+  }
+}
+
+.animate-hit-stage {
+  animation: hit-stage-pop 1100ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.dartslive-3d-score {
+  text-shadow:
+    0 2px 0 #cbd5e1,
+    0 5px 0 #64748b,
+    0 10px 24px rgba(0, 0, 0, 0.75);
+}
