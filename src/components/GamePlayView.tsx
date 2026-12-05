@@ -4,8 +4,10 @@ import {
   Crown,
   Gamepad2,
   LogOut,
+  Maximize2,
   Mic,
   MicOff,
+  Minimize2,
   Pause,
   Play,
   RotateCcw,
@@ -78,6 +80,9 @@ export interface GameSystemControls {
   wakeLockEnabled: boolean
   wakeLockActive: boolean
   onToggleWakeLock: () => void
+  fullscreenSupported: boolean
+  fullscreenActive: boolean
+  onToggleFullscreen: () => void
 }
 
 export interface TurnTransitionInfo {
@@ -1834,7 +1839,9 @@ export function GamePlayView({
                     <button
                       type="button"
                       onClick={systemControls.onToggleWakeLock}
-                      className={`col-span-2 flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                      className={`${
+                        systemControls.fullscreenSupported ? '' : 'col-span-2'
+                      } flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
                         !systemControls.wakeLockEnabled
                           ? 'border-slate-700 bg-slate-950 text-slate-400'
                           : systemControls.wakeLockActive
@@ -1844,8 +1851,34 @@ export function GamePlayView({
                     >
                       <Sun className="h-3.5 w-3.5" />
                       {systemControls.wakeLockEnabled
-                        ? '螢幕常亮：開啟中'
-                        : '螢幕常亮：已關閉'}
+                        ? '螢幕常亮：開'
+                        : '螢幕常亮：關'}
+                    </button>
+                  )}
+
+                  {systemControls.fullscreenSupported && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        systemControls.onToggleFullscreen()
+                        setOptionsOpen(false)
+                      }}
+                      className={`${
+                        systemControls.wakeLockSupported ? '' : 'col-span-2'
+                      } flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                        systemControls.fullscreenActive
+                          ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                          : 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                      }`}
+                    >
+                      {systemControls.fullscreenActive ? (
+                        <Minimize2 className="h-3.5 w-3.5" />
+                      ) : (
+                        <Maximize2 className="h-3.5 w-3.5" />
+                      )}
+                      {systemControls.fullscreenActive
+                        ? '離開全螢幕'
+                        : '切換全螢幕'}
                     </button>
                   )}
                 </div>

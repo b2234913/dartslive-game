@@ -8,8 +8,10 @@ import {
   Copy,
   Download,
   Gamepad2,
+  Maximize2,
   Mic,
   MicOff,
+  Minimize2,
   Radio,
   RefreshCw,
   RotateCcw,
@@ -118,6 +120,12 @@ import {
   type SoundProfileOverride,
 } from './utils/sound'
 import {
+  isFullscreenActive,
+  isFullscreenSupported,
+  subscribeFullscreenChange,
+  toggleFullscreen,
+} from './utils/fullscreen'
+import {
   forceRefreshPwaAssets,
   getDeferredInstallPrompt,
   getPwaDiagnostics,
@@ -205,6 +213,22 @@ export default function App() {
   const [installGuideOpen, setInstallGuideOpen] = useState(false)
   const [installNotice, setInstallNotice] = useState<string | null>(null)
   const [copiedUrl, setCopiedUrl] = useState(false)
+  const [fullscreenSupported] = useState(() => isFullscreenSupported())
+  const [fullscreenActive, setFullscreenActive] = useState(() =>
+    isFullscreenActive(),
+  )
+
+  useEffect(() => {
+    return subscribeFullscreenChange(() => {
+      setFullscreenActive(isFullscreenActive())
+    })
+  }, [])
+
+  const handleToggleFullscreen = useCallback(() => {
+    void toggleFullscreen().then((active) => {
+      setFullscreenActive(active)
+    })
+  }, [])
 
   useEffect(() => {
     return subscribePwaInstall(() => {
@@ -1479,6 +1503,23 @@ export default function App() {
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              {fullscreenSupported && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleToggleFullscreen()
+                    setInstallGuideOpen(false)
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-3.5 py-2 text-xs font-bold text-emerald-100 hover:bg-emerald-500/30 transition"
+                >
+                  {fullscreenActive ? (
+                    <Minimize2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  )}
+                  {fullscreenActive ? '離開全螢幕' : '直接全螢幕遊玩'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1565,6 +1606,26 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {fullscreenSupported && (
+              <button
+                type="button"
+                onClick={handleToggleFullscreen}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold active:scale-95 transition ${
+                  fullscreenActive
+                    ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                    : 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                }`}
+                title="一鍵隱藏瀏覽器分頁列與網址列，進入真全螢幕模式"
+              >
+                {fullscreenActive ? (
+                  <Minimize2 className="h-3.5 w-3.5" />
+                ) : (
+                  <Maximize2 className="h-3.5 w-3.5" />
+                )}
+                {fullscreenActive ? '離開全螢幕' : '全螢幕'}
+              </button>
+            )}
+
             {!isStandalone && (
               <button
                 type="button"
@@ -1773,6 +1834,9 @@ export default function App() {
                 wakeLockEnabled,
                 wakeLockActive,
                 onToggleWakeLock: toggleWakeLock,
+                fullscreenSupported,
+                fullscreenActive,
+                onToggleFullscreen: handleToggleFullscreen,
               }}
             />
           ) : (
