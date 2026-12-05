@@ -3,6 +3,15 @@ export interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
 }
 
+export interface PwaDiagnostics {
+  isSecureContext: boolean
+  swSupported: boolean
+  swControlled: boolean
+  hasNativePrompt: boolean
+  isAndroid: boolean
+  isInAppBrowser: boolean
+}
+
 type Listener = () => void
 
 let deferredPrompt: BeforeInstallPromptEvent | null = null
@@ -26,6 +35,36 @@ export function isRunningStandalone(): boolean {
   )
 }
 
+export function getPwaDiagnostics(): PwaDiagnostics {
+  if (typeof window === 'undefined') {
+    return {
+      isSecureContext: false,
+      swSupported: false,
+      swControlled: false,
+      hasNativePrompt: false,
+      isAndroid: false,
+      isInAppBrowser: false,
+    }
+  }
+  const ua = window.navigator.userAgent || ''
+  const isAndroid = /Android/i.test(ua)
+  const isInAppBrowser =
+    /Line\/|FBAN|FBAV|Instagram|MicroMessenger|; wv\)/i.test(ua)
+  const swSupported = 'serviceWorker' in window.navigator
+  const swControlled = Boolean(
+    swSupported && window.navigator.serviceWorker.controller,
+  )
+
+  return {
+    isSecureContext: window.isSecureContext,
+    swSupported,
+    swControlled,
+    hasNativePrompt: deferredPrompt !== null,
+    isAndroid,
+    isInAppBrowser,
+  }
+}
+
 export function initPwaInstallListener(): void {
   if (initialized || typeof window === 'undefined') return
   initialized = true
@@ -40,6 +79,12 @@ export function initPwaInstallListener(): void {
     deferredPrompt = null
     notify()
   })
+
+  if ('serviceWorker' in window.navigator) {
+    window.navigator.serviceWorker.addEventListener('controllerchange', () => {
+      notify()
+    })
+  }
 }
 
 export function getDeferredInstallPrompt(): BeforeInstallPromptEvent | null {
@@ -54,16 +99,36 @@ export function subscribePwaInstall(listener: Listener): () => void {
 }
 
 export async function triggerNativeInstallPrompt(): Promise<
-  'accepted' | 'dismissed' | 'unavailable'
+  'accepted' | 'dismissed' | 'unavailable' | 'error'
 > {
   if (!deferredPrompt) return 'unavailable'
+  // Always consume the prompt event immediately: Chromium forbids calling prompt() twice
   const promptEvent = deferredPrompt
-  await promptEvent.prompt()
-  const choice = await promptEvent.userChoice
-  if (choice.outcome === 'accepted') {
-    deferredPrompt = null
-    notify()
-    return 'accepted'
+  deferredPrompt = null
+  notify()
+
+  try {
+    await promptEvent.prompt()
+    const choice = await promptEvent.userChoice
+    return choice.outcome === 'accepted' ? 'accepted' : 'dismissed'
+  } catch {
+    return 'error'
   }
-  return 'dismissed'
+}
+
+export async function forceRefreshPwaAssets(): Promise<void> {
+  if (typeof window === 'undefined') return
+  try {
+    if ('caches' in window) {
+      const keys = await window.caches.keys()
+      await Promise.all(keys.map((k) => window.caches.delete(k)))
+    }
+    if ('serviceWorker' in window.navigator) {
+      const regs = await window.navigator.serviceWorker.getRegistrations()
+      await Promise.all(regs.map((r) => r.update()))
+    }
+  } catch {
+    // Proceed to reload regardless
+  }
+  window.location.reload()
 }

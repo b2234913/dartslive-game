@@ -110,10 +110,13 @@ import {
   type SoundProfileOverride,
 } from './utils/sound'
 import {
+  forceRefreshPwaAssets,
   getDeferredInstallPrompt,
+  getPwaDiagnostics,
   isRunningStandalone,
   subscribePwaInstall,
   triggerNativeInstallPrompt,
+  type PwaDiagnostics,
 } from './utils/pwa'
 import {
   isWakeLockSupported,
@@ -189,21 +192,37 @@ export default function App() {
   const [canNativeInstall, setCanNativeInstall] = useState<boolean>(
     () => getDeferredInstallPrompt() !== null,
   )
+  const [pwaDiag, setPwaDiag] = useState<PwaDiagnostics>(() =>
+    getPwaDiagnostics(),
+  )
   const [installGuideOpen, setInstallGuideOpen] = useState(false)
+  const [installNotice, setInstallNotice] = useState<string | null>(null)
+  const [copiedUrl, setCopiedUrl] = useState(false)
 
   useEffect(() => {
     return subscribePwaInstall(() => {
       setCanNativeInstall(getDeferredInstallPrompt() !== null)
       setIsStandalone(isRunningStandalone())
+      setPwaDiag(getPwaDiagnostics())
     })
   }, [])
 
   const handleInstallApp = async () => {
+    setPwaDiag(getPwaDiagnostics())
     const result = await triggerNativeInstallPrompt()
-    if (result === 'unavailable') {
+    if (result === 'accepted') {
+      setInstallNotice(
+        '已送出安裝請求！Android 平板約需 5–15 秒在背景產生 App 圖示，請回到桌面查看；若平板桌面沒出現，請檢查系統設定是否已開啟 Chrome 的「桌面捷徑」權限。',
+      )
       setInstallGuideOpen(true)
-    } else if (result === 'accepted') {
-      setInstallGuideOpen(false)
+    } else if (result === 'dismissed') {
+      setInstallNotice(
+        '你已取消安裝視窗；下次也可隨時從瀏覽器右上角 ⋮ 選單 →「加到主畫面 / 安裝應用程式」安裝。',
+      )
+      setInstallGuideOpen(true)
+    } else {
+      setInstallNotice(null)
+      setInstallGuideOpen(true)
     }
   }
   const [autoAdvanceSec, setAutoAdvanceSec] = useState<number>(() =>
@@ -1265,14 +1284,14 @@ export default function App() {
         onClose={() => setSoundModalOpen(false)}
       />
 
-      {/* PWA Install Guide Modal (fallback when browser native prompt isn't directly triggered) */}
+      {/* PWA Install Guide & Android Tablet Diagnostics Modal */}
       {installGuideOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4"
           onClick={() => setInstallGuideOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded-3xl border border-slate-700 bg-slate-900 p-6 shadow-2xl space-y-4"
+            className="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-3xl border border-slate-700 bg-slate-900 p-5 sm:p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
@@ -1291,22 +1310,89 @@ export default function App() {
               </button>
             </div>
 
-            <div className="space-y-3 text-xs sm:text-sm text-slate-300 leading-relaxed">
+            {installNotice && (
+              <div className="rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-emerald-100 leading-relaxed">
+                ✅ {installNotice}
+              </div>
+            )}
+
+            {pwaDiag.isInAppBrowser && (
+              <div className="rounded-xl border border-rose-500/50 bg-rose-500/15 px-3.5 py-2.5 text-xs sm:text-sm font-bold text-rose-200 leading-relaxed">
+                ⚠️ 偵測到你正在 LINE / FB 等內建瀏覽器開啟，內建瀏覽器無法安裝 App！請點下方「複製網址」改用 Chrome 瀏覽器開啟。
+              </div>
+            )}
+
+            {/* Live PWA Environment Diagnostics */}
+            <div className="grid grid-cols-3 gap-2 text-[11px] font-bold">
+              <div className="rounded-xl border border-slate-800 bg-slate-950/80 px-2.5 py-2 text-center">
+                <div className="text-slate-400">HTTPS 安全</div>
+                <div
+                  className={
+                    pwaDiag.isSecureContext
+                      ? 'text-emerald-300 mt-0.5'
+                      : 'text-rose-400 mt-0.5'
+                  }
+                >
+                  {pwaDiag.isSecureContext ? '✓ 正常' : '✗ 非 HTTPS'}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/80 px-2.5 py-2 text-center">
+                <div className="text-slate-400">Service Worker</div>
+                <div
+                  className={
+                    pwaDiag.swControlled
+                      ? 'text-emerald-300 mt-0.5'
+                      : 'text-amber-300 mt-0.5'
+                  }
+                >
+                  {pwaDiag.swControlled ? '✓ 已啟用' : '⏳ 需重整啟用'}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-950/80 px-2.5 py-2 text-center">
+                <div className="text-slate-400">快速安裝事件</div>
+                <div
+                  className={
+                    canNativeInstall
+                      ? 'text-emerald-300 mt-0.5'
+                      : 'text-slate-300 mt-0.5'
+                  }
+                >
+                  {canNativeInstall ? '✓ 可直接安裝' : '改由選單安裝'}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 text-xs sm:text-sm text-slate-300 leading-relaxed">
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/5 p-3 space-y-1.5">
+                <div className="font-bold text-emerald-300">
+                  📱 Android 平板 / 手機 Chrome 安裝步驟
+                </div>
+                <ol className="list-decimal list-inside space-y-1 text-xs">
+                  <li>
+                    確認是使用 <strong>Chrome（一般分頁，非無痕模式）</strong> 開啟本網址。
+                  </li>
+                  <li>
+                    點擊右上角 <code>⋮</code> 選單 → 點選{' '}
+                    <strong>「加到主畫面」</strong>（或{' '}
+                    <strong>「安裝應用程式」</strong>）→ 選擇{' '}
+                    <strong>「安裝」</strong>。
+                  </li>
+                  <li className="text-amber-200">
+                    <strong>
+                      小米 / Redmi / OPPO / 聯想 / 華為平板如果點安裝「沒反應」或桌面沒圖示：
+                    </strong>{' '}
+                    請到平板「系統設定 → 應用程式 → Chrome → 權限管理」把{' '}
+                    <strong>「桌面捷徑」</strong> 設為「一律允許」，再回來點一次安裝！
+                  </li>
+                </ol>
+              </div>
+
               <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3 space-y-1">
                 <div className="font-bold text-cyan-300">
                   💻 電腦版 Edge / Chrome
                 </div>
-                <p>
-                  點擊網址列最右側的 <strong>「安裝應用程式」圖示</strong>，或點瀏覽器右上角選單（<code>⋯</code> / <code>⋮</code>）→ <strong>應用程式</strong> → <strong>將此網站安裝為應用程式</strong>。
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-3 space-y-1">
-                <div className="font-bold text-emerald-300">
-                  📱 Android 手機 / 平板 Chrome
-                </div>
-                <p>
-                  點擊右上角 <code>⋮</code> 選單 → 選擇 <strong>「安裝應用程式」</strong> 或 <strong>「加到主畫面」</strong>，開啟即全螢幕無網址列。
+                <p className="text-xs">
+                  點擊網址列最右側的 <strong>「安裝應用程式」圖示</strong>，或點選單 → <strong>應用程式</strong> → <strong>將此網站安裝為應用程式</strong>。
                 </p>
               </div>
 
@@ -1314,24 +1400,35 @@ export default function App() {
                 <div className="font-bold text-amber-300">
                   🍎 iPhone / iPad Safari
                 </div>
-                <p>
+                <p className="text-xs">
                   點擊底部 <strong>分享圖示</strong> → 選擇 <strong>「加入主畫面」</strong>。
                 </p>
               </div>
-
-              <p className="text-[11px] text-slate-400">
-                💡 若剛部署完尚未出現網址列安裝圖示，請點下方「強制重整」載入最新 Service Worker 與 Manifest。
-              </p>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-1">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => window.location.reload()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-4 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/25 transition"
+                onClick={() => {
+                  void navigator.clipboard
+                    ?.writeText(window.location.href)
+                    .then(() => {
+                      setCopiedUrl(true)
+                      setTimeout(() => setCopiedUrl(false), 1800)
+                    })
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700 transition"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {copiedUrl ? '已複製網址' : '複製網址'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void forceRefreshPwaAssets()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/25 transition"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                重新整理頁面
+                更新快取並重整
               </button>
               <button
                 type="button"

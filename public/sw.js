@@ -1,7 +1,7 @@
 // Network-first Service Worker for DARTSLIVE Home Web PWA
 // Ensures Chrome/Edge/Android PWA installability while always fetching fresh updates when online.
 
-const CACHE_NAME = 'dartslive-home-pwa-v2'
+const CACHE_NAME = 'dartslive-home-pwa-v3'
 const APP_SHELL = ['./', './index.html', './manifest.webmanifest']
 
 self.addEventListener('install', (event) => {

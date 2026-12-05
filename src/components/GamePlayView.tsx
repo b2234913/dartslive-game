@@ -280,6 +280,148 @@ function DartSlotsColumn({
   )
 }
 
+function RoundHistoryRail({ leg }: { leg: ActiveLegState }) {
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  const activeIdx = leg.currentPlayerIndex
+  const activePlayer = leg.players[activeIdx]
+  const theme = CABINET_PLAYER_THEMES[activeIdx % CABINET_PLAYER_THEMES.length]
+
+  const playerHistory = leg.history.filter((r) => r.playerIndex === activeIdx)
+  const hasCurrentEntryInHistory = playerHistory.some(
+    (r) => r.round === leg.round,
+  )
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el) {
+      el.scrollTop = el.scrollHeight
+    }
+  }, [playerHistory.length, leg.round, activeIdx, leg.turnDarts.length])
+
+  const liveValueText = (() => {
+    if (leg.kind === '01') {
+      if (leg.turnBusted) return 'BUST'
+      if (leg.turnDarts.length === 0) return '—'
+      const sum = leg.turnDarts.reduce(
+        (acc, d) => acc + getHitScore(d, leg.fatBull),
+        0,
+      )
+      return String(sum)
+    }
+    if (leg.kind === 'cricket') {
+      if (leg.turnDarts.length === 0) return '—'
+      return leg.turnPoints > 0
+        ? `${leg.turnMarks}M (+${leg.turnPoints})`
+        : `${leg.turnMarks}M`
+    }
+    if (leg.turnHalved) return 'HALF'
+    if (leg.turnDarts.length === 0) return '—'
+    if (leg.practiceMode === 'cricket_count_up') return `${leg.turnMarks}M`
+    return String(leg.turnPoints)
+  })()
+
+  return (
+    <div className="pointer-events-auto hidden sm:flex flex-col w-[172px] md:w-[196px] flex-1 min-h-0 max-h-[62vh] rounded-2xl border border-white/12 bg-black/55 backdrop-blur-sm overflow-hidden shadow-xl">
+      <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-white/[0.04]">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className={`h-2 w-2 rounded-full shrink-0 ${theme.bar}`} />
+          <span className="text-xs font-black tracking-wide text-slate-200 truncate">
+            {activePlayer.name}
+          </span>
+        </div>
+        <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 shrink-0">
+          ROUNDS
+        </span>
+      </div>
+
+      <div
+        ref={scrollRef}
+        className="flex-1 min-h-0 overflow-y-auto px-2 py-1.5 space-y-1"
+      >
+        {playerHistory.map((rec, i) => {
+          const valText =
+            leg.kind === '01'
+              ? rec.busted
+                ? 'BUST'
+                : String(rec.pointsDelta)
+              : leg.kind === 'cricket'
+                ? rec.pointsDelta > 0
+                  ? `${rec.marksDelta}M +${rec.pointsDelta}`
+                  : `${rec.marksDelta}M`
+                : rec.busted
+                  ? 'HALF'
+                  : leg.practiceMode === 'cricket_count_up'
+                    ? `${rec.marksDelta}M`
+                    : String(rec.pointsDelta)
+
+          return (
+            <div
+              key={`${rec.round}-${i}`}
+              className="rounded-lg border border-white/8 bg-slate-950/65 px-2.5 py-1.5 flex flex-col gap-0.5"
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11px] font-mono font-bold text-slate-400">
+                  R{rec.round}
+                </span>
+                <span
+                  className={`text-sm font-black font-mono tabular-nums ${
+                    rec.busted
+                      ? 'text-rose-400'
+                      : rec.award
+                        ? 'text-amber-300'
+                        : 'text-white'
+                  }`}
+                >
+                  {valText}
+                </span>
+              </div>
+              {rec.darts.length > 0 && (
+                <div className="flex items-center justify-between gap-1 text-[10px] font-mono text-slate-500">
+                  <span className="truncate">
+                    {rec.darts.map((d) => d.label).join(' · ')}
+                  </span>
+                  {rec.award && (
+                    <span className="shrink-0 text-[9px] font-black text-amber-300 uppercase">
+                      ★
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })}
+
+        {!hasCurrentEntryInHistory && leg.winnerIndex === null && (
+          <div
+            className={`rounded-lg border px-2.5 py-1.5 flex flex-col gap-0.5 bg-white/[0.06] ${theme.border}`}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[11px] font-mono font-black text-cyan-300">
+                R{leg.round}
+              </span>
+              <span
+                className={`text-sm font-black font-mono tabular-nums ${
+                  (leg.kind === '01' && leg.turnBusted) ||
+                  (leg.kind === 'practice' && leg.turnHalved)
+                    ? 'text-rose-400'
+                    : 'text-emerald-300'
+                }`}
+              >
+                {liveValueText}
+              </span>
+            </div>
+            {leg.turnDarts.length > 0 && (
+              <div className="text-[10px] font-mono text-slate-300 truncate">
+                {leg.turnDarts.map((d) => d.label).join(' · ')}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function ZeroOneCabinetStage({ state }: { state: ZeroOneState }) {
   const activePlayer = state.players[state.currentPlayerIndex]
   const dartsLeft = state.waitingForChange
@@ -304,7 +446,7 @@ function ZeroOneCabinetStage({ state }: { state: ZeroOneState }) {
       )
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-4 pb-12 sm:pb-6 text-center">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-center -translate-y-4 sm:-translate-y-7 px-4 sm:px-52 md:px-56 text-center">
       {!activePlayer.hasEntered && (
         <div className="mb-2 rounded-full border border-amber-400/60 bg-amber-500/20 px-4 py-1 text-sm sm:text-base font-black tracking-wider text-amber-200 uppercase">
           NEED {state.inRule} IN
@@ -407,8 +549,8 @@ function CricketCabinetStage({ state }: { state: CricketState }) {
     const t1 = CABINET_PLAYER_THEMES[1]
 
     return (
-      <div className="flex-1 min-h-0 flex items-center justify-center py-2 px-3 sm:px-6 pb-14 sm:pb-3">
-        <div className="w-full max-w-2xl h-full max-h-[460px] grid grid-cols-[1fr_132px_1fr] sm:grid-cols-[1fr_168px_1fr] gap-2 sm:gap-3 items-stretch">
+      <div className="flex-1 min-h-0 flex items-center justify-center py-3 sm:py-4 px-3 sm:px-52 md:px-56 pb-14 sm:pb-6 -translate-y-1 sm:-translate-y-2">
+        <div className="w-full max-w-2xl h-full max-h-[500px] grid grid-cols-[1fr_132px_1fr] sm:grid-cols-[1fr_168px_1fr] gap-2 sm:gap-3 items-stretch">
           {/* Player 1 Mark Column */}
           <div
             className={`rounded-xl border-2 bg-gradient-to-b ${t0.colBg} grid grid-rows-7 divide-y divide-white/10 transition ${
@@ -496,8 +638,8 @@ function CricketCabinetStage({ state }: { state: CricketState }) {
 
   // 1-Player or 3-4 Player Cricket Layout
   return (
-    <div className="flex-1 min-h-0 flex items-center justify-center py-2 px-3 sm:px-6 pb-14 sm:pb-3">
-      <div className="w-full max-w-2xl h-full max-h-[460px] rounded-xl border border-white/15 bg-black/65 grid grid-rows-7 overflow-hidden shadow-xl">
+    <div className="flex-1 min-h-0 flex items-center justify-center py-3 sm:py-4 px-3 sm:px-52 md:px-56 pb-14 sm:pb-6 -translate-y-1 sm:-translate-y-2">
+      <div className="w-full max-w-2xl h-full max-h-[500px] rounded-xl border border-white/15 bg-black/65 grid grid-rows-7 overflow-hidden shadow-xl">
         {CRICKET_TARGETS.map((target) => {
           const allClosed = isTargetClosedByAll(state.players, target)
           const status = getTargetStatusBadge(target)
@@ -564,7 +706,7 @@ function PracticeCabinetStage({ state }: { state: PracticeState }) {
   const targetLabel = getPracticeRoundTargetLabel(state)
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-4 pb-12 sm:pb-5 text-center">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-center -translate-y-3 sm:-translate-y-6 px-4 sm:px-52 md:px-56 text-center">
       {state.practiceMode !== 'count_up' && (
         <div className="mb-2 inline-flex items-center gap-2.5 rounded-full border-2 border-emerald-400/60 bg-emerald-500/20 px-5 py-1.5 text-sm sm:text-lg font-black tracking-wider text-emerald-200">
           <span>TARGET:</span>
@@ -998,40 +1140,46 @@ export function GamePlayView({
         <section
           className={`relative flex-1 min-h-0 overflow-hidden bg-gradient-to-b ${stageBgClass} flex flex-col`}
         >
-          {/* Cabinet Top Bar: Left Mode Ribbon + Round Details | Right OPTION + 3-Dart Slots */}
-          <div className="relative z-10 shrink-0 flex items-start justify-between gap-2.5 p-3 sm:p-4 pb-0">
-            <div className="inline-flex flex-col items-start">
-              <div
-                className={`px-5 py-1.5 text-2xl sm:text-4xl font-black tracking-tight shadow-lg ${ribbonStyle.bg}`}
-              >
-                {ribbonStyle.title}
-              </div>
-              <div className="bg-black/75 border border-white/15 px-4 py-1.5 text-sm sm:text-lg font-mono font-extrabold tracking-wider text-slate-100 flex flex-wrap items-center gap-2.5">
-                <span
-                  className={
-                    leg.maxRounds > 0 && leg.round === leg.maxRounds
-                      ? 'text-amber-300'
-                      : ''
-                  }
+          {/* Full-Height Center Scoreboard Stage + Floating Left/Right Arcade HUD */}
+          <div className="relative flex-1 min-h-0 flex flex-col">
+            {/* Top-Left Mode Ribbon + Round Details + Left-Side Per-Round History Rail */}
+            <div className="pointer-events-none absolute left-3 sm:left-4 top-3 sm:top-4 bottom-3 z-10 flex flex-col items-start gap-2.5 max-w-[205px] sm:max-w-[235px]">
+              <div className="inline-flex flex-col items-start shrink-0">
+                <div
+                  className={`px-5 py-1.5 text-2xl sm:text-4xl font-black tracking-tight shadow-lg ${ribbonStyle.bg}`}
                 >
-                  {leg.maxRounds > 0 && leg.round === leg.maxRounds
-                    ? `FINAL ROUND (${leg.round}/${leg.maxRounds})`
-                    : `${leg.round}${leg.maxRounds > 0 ? ` / ${leg.maxRounds}` : ''} ROUND`}
-                </span>
-                {isMultiLeg && (
-                  <span className="text-amber-300">
-                    • LEG {match.currentLegIndex + 1}/{match.legPlan.length}
+                  {ribbonStyle.title}
+                </div>
+                <div className="bg-black/75 border border-white/15 px-3.5 py-1.5 text-xs sm:text-base font-mono font-extrabold tracking-wider text-slate-100 flex flex-wrap items-center gap-2">
+                  <span
+                    className={
+                      leg.maxRounds > 0 && leg.round === leg.maxRounds
+                        ? 'text-amber-300'
+                        : ''
+                    }
+                  >
+                    {leg.maxRounds > 0 && leg.round === leg.maxRounds
+                      ? `FINAL ROUND (${leg.round}/${leg.maxRounds})`
+                      : `${leg.round}${leg.maxRounds > 0 ? ` / ${leg.maxRounds}` : ''} ROUND`}
                   </span>
-                )}
-                {leg.kind === '01' && (
-                  <span className="text-cyan-300 uppercase">
-                    • {leg.outRule} OUT
-                  </span>
-                )}
+                  {isMultiLeg && (
+                    <span className="text-amber-300">
+                      • LEG {match.currentLegIndex + 1}/{match.legPlan.length}
+                    </span>
+                  )}
+                  {leg.kind === '01' && (
+                    <span className="text-cyan-300 uppercase">
+                      • {leg.outRule} OUT
+                    </span>
+                  )}
+                </div>
               </div>
+
+              <RoundHistoryRail leg={leg} />
             </div>
 
-            <div className="flex flex-col items-end gap-1.5 shrink-0">
+            {/* Top-Right OPTION + 3-Dart Slots */}
+            <div className="absolute right-3 sm:right-4 top-3 sm:top-4 z-20 flex flex-col items-end gap-1.5">
               <button
                 type="button"
                 onClick={() => setOptionsOpen(true)}
@@ -1050,10 +1198,7 @@ export function GamePlayView({
                 onUndo={onUndo}
               />
             </div>
-          </div>
 
-          {/* Center Scoreboard Stage (fits viewport without scrolling) */}
-          <div className="relative flex-1 min-h-0 flex flex-col">
             {leg.kind === '01' ? (
               <ZeroOneCabinetStage state={leg} />
             ) : leg.kind === 'cricket' ? (
