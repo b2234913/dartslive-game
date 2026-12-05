@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Crosshair,
   Flame,
   Music2,
@@ -202,6 +203,29 @@ export function GameLobby({
 
   const legPreview = buildLegPlan(previewConfig)
 
+  // Detect duplicate player names (case-insensitive) across all slots
+  const { duplicateIndices, duplicateNames } = (() => {
+    const firstSeen = new Map<string, number>()
+    const dupIdx = new Set<number>()
+    const dupLabelSet = new Set<string>()
+    previewConfig.players.forEach((name, idx) => {
+      const key = name.trim().toLowerCase()
+      const existing = firstSeen.get(key)
+      if (existing !== undefined) {
+        dupIdx.add(existing)
+        dupIdx.add(idx)
+        dupLabelSet.add(name.trim())
+      } else {
+        firstSeen.set(key, idx)
+      }
+    })
+    return {
+      duplicateIndices: dupIdx,
+      duplicateNames: Array.from(dupLabelSet),
+    }
+  })()
+  const hasDuplicatePlayers = duplicateIndices.size > 0
+
   const handleModeChange = (nextMode: GameConfig['mode']) => {
     setMode(nextMode)
     if (nextMode === 'match' && players.length < 2) {
@@ -259,6 +283,7 @@ export function GameLobby({
   }
 
   const handleLaunchGame = () => {
+    if (hasDuplicatePlayers) return
     saveLastLobbyPlayers(effectiveSlots)
     onStartGame(previewConfig)
   }
@@ -846,13 +871,24 @@ export function GameLobby({
                       Object.keys(matchedProfile.soundConfig.customClips)
                         .length > 0),
                 )
+                const isDuplicate = duplicateIndices.has(idx)
+                const otherSlotNamesLower = new Set(
+                  previewConfig.players
+                    .filter((_, si) => si !== idx)
+                    .map((n) => n.trim().toLowerCase()),
+                )
+                const hasUnusedSavedUser = savedUsers.some(
+                  (u) => !otherSlotNamesLower.has(u.name.toLowerCase()),
+                )
                 return (
                   <div
                     key={idx}
                     className={`rounded-xl border p-2.5 space-y-2 transition ${
-                      slot.tracked
-                        ? 'border-cyan-500/45 bg-cyan-500/5'
-                        : 'border-slate-800 bg-slate-950/60'
+                      isDuplicate
+                        ? 'border-rose-500/80 bg-rose-500/10'
+                        : slot.tracked
+                          ? 'border-cyan-500/45 bg-cyan-500/5'
+                          : 'border-slate-800 bg-slate-950/60'
                     }`}
                   >
                     <div className="flex items-center gap-2">
@@ -884,7 +920,10 @@ export function GameLobby({
                         <button
                           type="button"
                           onClick={() => handleToggleSlotTracked(idx, true)}
-                          disabled={savedUsers.length === 0}
+                          disabled={
+                            savedUsers.length === 0 ||
+                            (!slot.tracked && !hasUnusedSavedUser)
+                          }
                           className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold transition disabled:opacity-35 ${
                             slot.tracked
                               ? 'bg-cyan-500 text-slate-950'
@@ -893,7 +932,9 @@ export function GameLobby({
                           title={
                             savedUsers.length === 0
                               ? '請先到「玩家數據」建立記錄玩家'
-                              : '記錄此玩家的每日練鏢數據與 Rating'
+                              : !slot.tracked && !hasUnusedSavedUser
+                                ? '所有已儲存玩家皆已加入本局，請改用「暫時」或新增其他玩家'
+                                : '記錄此玩家的每日練鏢數據與 Rating'
                           }
                         >
                           <UserCheck className="h-3 w-3" />
@@ -921,16 +962,29 @@ export function GameLobby({
                           onChange={(e) =>
                             handleChangeSlotName(idx, e.target.value)
                           }
-                          className="flex-1 min-w-0 rounded-lg border border-cyan-500/40 bg-slate-950 px-2.5 py-1.5 text-sm font-bold text-cyan-100 focus:border-cyan-400 focus:outline-none"
+                          className={`flex-1 min-w-0 rounded-lg border bg-slate-950 px-2.5 py-1.5 text-sm font-bold focus:outline-none ${
+                            isDuplicate
+                              ? 'border-rose-500 text-rose-200'
+                              : 'border-cyan-500/40 text-cyan-100 focus:border-cyan-400'
+                          }`}
                         >
                           {!savedUsers.some((u) => u.name === slot.name) && (
                             <option value={slot.name}>{slot.name}</option>
                           )}
-                          {savedUsers.map((u) => (
-                            <option key={u.id} value={u.name}>
-                              {u.name}
-                            </option>
-                          ))}
+                          {savedUsers.map((u) => {
+                            const takenByOther = otherSlotNamesLower.has(
+                              u.name.toLowerCase(),
+                            )
+                            return (
+                              <option
+                                key={u.id}
+                                value={u.name}
+                                disabled={takenByOther}
+                              >
+                                {takenByOther ? `${u.name}（已選取）` : u.name}
+                              </option>
+                            )
+                          })}
                         </select>
                       ) : (
                         <input
@@ -941,7 +995,11 @@ export function GameLobby({
                           }
                           maxLength={16}
                           placeholder={`Player ${idx + 1} (暫時不紀錄)`}
-                          className="flex-1 min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-sm font-semibold text-white focus:border-cyan-400 focus:outline-none"
+                          className={`flex-1 min-w-0 rounded-lg border bg-slate-950 px-2.5 py-1.5 text-sm font-semibold text-white focus:outline-none ${
+                            isDuplicate
+                              ? 'border-rose-500 text-rose-100'
+                              : 'border-slate-700 focus:border-cyan-400'
+                          }`}
                         />
                       )}
 
@@ -987,11 +1045,22 @@ export function GameLobby({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleLaunchGame}
-            className="w-full inline-flex items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 px-6 py-4 text-base sm:text-lg font-black tracking-wide text-slate-950 shadow-xl shadow-cyan-500/25 hover:brightness-110 active:scale-[0.99] transition"
-          >
+            {hasDuplicatePlayers && (
+              <div className="flex items-start gap-2 rounded-xl border border-rose-500/50 bg-rose-500/15 px-3 py-2.5 text-xs font-bold text-rose-200">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-rose-400" />
+                <span>
+                  偵測到重複玩家（{duplicateNames.join('、')}
+                  ）：同一場比賽不能有重複的使用者，請更換其他玩家或切換為「暫時」並修改名稱。
+                </span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleLaunchGame}
+              disabled={hasDuplicatePlayers}
+              className="w-full inline-flex items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 px-6 py-4 text-base sm:text-lg font-black tracking-wide text-slate-950 shadow-xl shadow-cyan-500/25 hover:brightness-110 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:brightness-100 transition"
+            >
             <Play className="h-5 w-5 fill-current" />
             開始遊戲 •{' '}
             {mode === '01'
