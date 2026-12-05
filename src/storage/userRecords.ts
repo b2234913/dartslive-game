@@ -897,6 +897,139 @@ export function computeUserLiveRating(
 }
 
 /**
+ * Aggregates an arbitrary list of sessions into a unified DailySummary shape
+ * (used for both per-day summaries and full all-time career summaries).
+ */
+function aggregateSessionsSummary(
+  dateKey: string,
+  sessions: SessionRecord[],
+  statsMode: RatingStatsMode,
+): DailySummary {
+  const use80 = statsMode === '80'
+  let totalDarts = 0
+  let totalGames = 0
+  let wins = 0
+  let zeroOneDarts = 0
+  let zeroOnePoints = 0
+  let cricketDarts = 0
+  let cricketMarks = 0
+  let practiceDarts = 0
+  let practicePoints = 0
+  let sBullCount = 0
+  let dBullCount = 0
+  let bullCount = 0
+  let tripleCount = 0
+  const awardCounts: Partial<Record<AwardId, number>> = {}
+  const cricketCounts: Record<CricketMarkCountKey, number> = {
+    5: 0,
+    6: 0,
+    7: 0,
+    8: 0,
+    9: 0,
+  }
+
+  const sortedSessions = [...sessions].sort((a, b) => b.timestamp - a.timestamp)
+
+  for (const s of sortedSessions) {
+    totalDarts += s.dartsThrown
+    const sB = s.sBullCount ?? s.bullCount
+    const dB = s.dBullCount ?? 0
+    sBullCount += sB
+    dBullCount += dB
+    bullCount += s.bullCount
+    tripleCount += s.tripleCount
+    for (const a of s.awards) {
+      awardCounts[a] = (awardCounts[a] ?? 0) + 1
+    }
+    if (s.cricketCounts) {
+      for (const k of [5, 6, 7, 8, 9] as CricketMarkCountKey[]) {
+        cricketCounts[k] += s.cricketCounts[k] ?? 0
+      }
+    }
+
+    const isPracticeKind =
+      s.kind === 'practice' ||
+      s.kind === 'count_up' ||
+      s.kind === 'cricket_count_up' ||
+      s.kind === 'shoot_out' ||
+      s.kind === 'half_it' ||
+      s.kind === 'around_the_clock'
+
+    if (isPracticeKind) {
+      practiceDarts += s.dartsThrown
+      practicePoints += s.pointsScored
+    } else {
+      totalGames += 1
+      if (s.won) wins += 1
+      if (s.kind === 'cricket') {
+        cricketDarts += use80
+          ? (s.dartsThrown80 ?? s.dartsThrown)
+          : s.dartsThrown
+        cricketMarks += use80
+          ? (s.cricketMarks80 ?? s.cricketMarks)
+          : s.cricketMarks
+      } else {
+        zeroOneDarts += use80
+          ? (s.dartsThrown80 ?? s.dartsThrown)
+          : s.dartsThrown
+        zeroOnePoints += use80
+          ? (s.pointsScored80 ?? s.pointsScored)
+          : s.pointsScored
+      }
+    }
+  }
+
+  const avgPPD = zeroOneDarts > 0 ? zeroOnePoints / zeroOneDarts : null
+  const avgPPR = avgPPD !== null ? avgPPD * 3 : null
+  const avgMPR =
+    cricketDarts > 0 ? (cricketMarks / cricketDarts) * 3 : null
+  const practicePPR =
+    practiceDarts > 0 ? (practicePoints / practiceDarts) * 3 : null
+  const dailyRating = calculateDartsliveRating(avgPPR, avgMPR)
+
+  return {
+    dateKey,
+    totalDarts,
+    totalGames,
+    wins,
+    zeroOneDarts,
+    zeroOnePoints,
+    avgPPD,
+    avgPPR,
+    cricketDarts,
+    cricketMarks,
+    avgMPR,
+    practiceDarts,
+    practicePoints,
+    practicePPR,
+    dailyRating,
+    sBullCount,
+    dBullCount,
+    bullCount,
+    tripleCount,
+    awardCounts,
+    cricketCounts,
+    sessions: sortedSessions,
+  }
+}
+
+/**
+ * Aggregates ALL historical records across every date for a specific user
+ * (or all users when userName === null). Returns null if no records exist.
+ */
+export function buildAllTimeSummary(
+  records: SessionRecord[],
+  userName: string | null,
+  statsMode: RatingStatsMode = '80',
+): DailySummary | null {
+  const filtered = userName
+    ? records.filter((r) => r.userName.toLowerCase() === userName.toLowerCase())
+    : records
+  if (filtered.length === 0) return null
+  return aggregateSessionsSummary('ALL', filtered, statsMode)
+}
+
+/**
  * Aggregates records for a specific user (or all users when userName === null)
  * grouped by local calendar day (newest date first).
  */
@@ -905,7 +1038,6 @@ export function buildDailySummaries(
   userName: string | null,
   statsMode: RatingStatsMode = '80',
 ): DailySummary[] {
-  const use80 = statsMode === '80'
   const filtered = userName
     ? records.filter((r) => r.userName.toLowerCase() === userName.toLowerCase())
     : records
@@ -922,111 +1054,7 @@ export function buildDailySummaries(
 
   const summaries: DailySummary[] = []
   for (const [dateKey, sessions] of byDate.entries()) {
-    let totalDarts = 0
-    let totalGames = 0
-    let wins = 0
-    let zeroOneDarts = 0
-    let zeroOnePoints = 0
-    let cricketDarts = 0
-    let cricketMarks = 0
-    let practiceDarts = 0
-    let practicePoints = 0
-    let sBullCount = 0
-    let dBullCount = 0
-    let bullCount = 0
-    let tripleCount = 0
-    const awardCounts: Partial<Record<AwardId, number>> = {}
-    const cricketCounts: Record<CricketMarkCountKey, number> = {
-      5: 0,
-      6: 0,
-      7: 0,
-      8: 0,
-      9: 0,
-    }
-
-    const sortedSessions = [...sessions].sort((a, b) => b.timestamp - a.timestamp)
-
-    for (const s of sortedSessions) {
-      totalDarts += s.dartsThrown
-      const sB = s.sBullCount ?? s.bullCount
-      const dB = s.dBullCount ?? 0
-      sBullCount += sB
-      dBullCount += dB
-      bullCount += s.bullCount
-      tripleCount += s.tripleCount
-      for (const a of s.awards) {
-        awardCounts[a] = (awardCounts[a] ?? 0) + 1
-      }
-      if (s.cricketCounts) {
-        for (const k of [5, 6, 7, 8, 9] as CricketMarkCountKey[]) {
-          cricketCounts[k] += s.cricketCounts[k] ?? 0
-        }
-      }
-
-      const isPracticeKind =
-        s.kind === 'practice' ||
-        s.kind === 'count_up' ||
-        s.kind === 'cricket_count_up' ||
-        s.kind === 'shoot_out' ||
-        s.kind === 'half_it' ||
-        s.kind === 'around_the_clock'
-
-      if (isPracticeKind) {
-        practiceDarts += s.dartsThrown
-        practicePoints += s.pointsScored
-      } else {
-        totalGames += 1
-        if (s.won) wins += 1
-        if (s.kind === 'cricket') {
-          cricketDarts += use80
-            ? (s.dartsThrown80 ?? s.dartsThrown)
-            : s.dartsThrown
-          cricketMarks += use80
-            ? (s.cricketMarks80 ?? s.cricketMarks)
-            : s.cricketMarks
-        } else {
-          zeroOneDarts += use80
-            ? (s.dartsThrown80 ?? s.dartsThrown)
-            : s.dartsThrown
-          zeroOnePoints += use80
-            ? (s.pointsScored80 ?? s.pointsScored)
-            : s.pointsScored
-        }
-      }
-    }
-
-    const avgPPD = zeroOneDarts > 0 ? zeroOnePoints / zeroOneDarts : null
-    const avgPPR = avgPPD !== null ? avgPPD * 3 : null
-    const avgMPR =
-      cricketDarts > 0 ? (cricketMarks / cricketDarts) * 3 : null
-    const practicePPR =
-      practiceDarts > 0 ? (practicePoints / practiceDarts) * 3 : null
-    const dailyRating = calculateDartsliveRating(avgPPR, avgMPR)
-
-    summaries.push({
-      dateKey,
-      totalDarts,
-      totalGames,
-      wins,
-      zeroOneDarts,
-      zeroOnePoints,
-      avgPPD,
-      avgPPR,
-      cricketDarts,
-      cricketMarks,
-      avgMPR,
-      practiceDarts,
-      practicePoints,
-      practicePPR,
-      dailyRating,
-      sBullCount,
-      dBullCount,
-      bullCount,
-      tripleCount,
-      awardCounts,
-      cricketCounts,
-      sessions: sortedSessions,
-    })
+    summaries.push(aggregateSessionsSummary(dateKey, sessions, statsMode))
   }
 
   return summaries.sort((a, b) => b.dateKey.localeCompare(a.dateKey))

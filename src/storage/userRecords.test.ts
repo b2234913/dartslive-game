@@ -13,6 +13,7 @@ import {
 import {
   addUserProfile,
   appendCompletedLegRecords,
+  buildAllTimeSummary,
   buildDailySummaries,
   clearAllUserCustomSounds,
   clearUserCustomSoundClip,
@@ -136,6 +137,22 @@ describe('User Profiles & Daily Practice Records', () => {
     expect(live.flight?.code).toBe('SA')
     expect(live.zeroOneGamesCount).toBe(1)
     expect(live.cricketGamesCount).toBe(1)
+
+    // Verify all-time career summary aggregates across both Day 1 & Day 2
+    const allTime100 = buildAllTimeSummary(store.records, 'Shooter', '100')
+    const allTime80 = buildAllTimeSummary(store.records, 'Shooter', '80')
+    expect(allTime100).not.toBeNull()
+    expect(allTime100?.dateKey).toBe('ALL')
+    expect(allTime100?.totalDarts).toBe(14) // 6 + 8
+    expect(allTime100?.totalGames).toBe(2)
+    expect(allTime100?.wins).toBe(2)
+    expect(allTime100?.sessions).toHaveLength(2)
+    expect(allTime100?.awardCounts.TON_80).toBe(1)
+    expect(allTime100?.cricketCounts[9]).toBe(2)
+    expect(allTime100?.bullCount).toBe(2)
+    expect(allTime100?.avgMPR).toBeCloseTo((21 / 8) * 3, 4)
+    expect(allTime80?.avgMPR).toBeCloseTo(9, 4)
+    expect(buildAllTimeSummary([], 'Shooter')).toBeNull()
   })
 
   it('skips saving records and users for tmp (untracked) players', () => {

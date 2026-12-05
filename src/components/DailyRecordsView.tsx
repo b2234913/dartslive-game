@@ -18,6 +18,7 @@ import {
 import { useMemo, useState } from 'react'
 import type { AwardId } from '../game/awards'
 import {
+  buildAllTimeSummary,
   buildDailySummaries,
   computeUserLiveRating,
   findUserProfileByName,
@@ -198,6 +199,8 @@ export function DailyRecordsView({
   const [editingName, setEditingName] = useState('')
   const [importMsg, setImportMsg] = useState<string | null>(null)
   const [todayKey] = useState(() => toLocalDateKey())
+  const [viewScope, setViewScope] = useState<'day' | 'all'>('day')
+  const [showAllSessions, setShowAllSessions] = useState(false)
   const [selectedDateKey, setSelectedDateKey] = useState<string>(() =>
     toLocalDateKey(),
   )
@@ -224,12 +227,18 @@ export function DailyRecordsView({
     [store.records, filterUser, ratingStatsMode],
   )
 
+  const allTimeSummary = useMemo(
+    () => buildAllTimeSummary(store.records, filterUser, ratingStatsMode),
+    [store.records, filterUser, ratingStatsMode],
+  )
+
   const summaryByDate = useMemo(
     () => new Map(summaries.map((s) => [s.dateKey, s])),
     [summaries],
   )
 
   const selectedDaySummary = summaryByDate.get(selectedDateKey) ?? null
+  const activeSummary = viewScope === 'all' ? allTimeSummary : selectedDaySummary
   const streakDays = useMemo(
     () => computeStreakDays(summaries, todayKey),
     [summaries, todayKey],
@@ -283,35 +292,35 @@ export function DailyRecordsView({
     }
   }
 
-  // Build DARTSLIVE-style Awards rows for the selected day
-  const selectedDayAwardRows = useMemo(() => {
-    if (!selectedDaySummary) return []
+  // Build DARTSLIVE-style Awards rows for the active scope (selected day or all-time)
+  const activeAwardRows = useMemo(() => {
+    if (!activeSummary) return []
     const rows: Array<{ label: string; value: number; highlight?: boolean }> = [
-      { label: 'S-BULL', value: selectedDaySummary.sBullCount },
-      { label: 'D-BULL', value: selectedDaySummary.dBullCount },
+      { label: 'S-BULL', value: activeSummary.sBullCount },
+      { label: 'D-BULL', value: activeSummary.dBullCount },
       {
         label: 'BULL 合計',
-        value: selectedDaySummary.bullCount,
+        value: activeSummary.bullCount,
         highlight: true,
       },
     ]
 
     for (const item of AWARD_DISPLAY_ORDER) {
-      const count = selectedDaySummary.awardCounts[item.id] ?? 0
+      const count = activeSummary.awardCounts[item.id] ?? 0
       if (count > 0) {
         rows.push({ label: item.label, value: count })
       }
     }
 
     for (const cnt of [5, 6, 7, 8, 9] as CricketMarkCountKey[]) {
-      const val = selectedDaySummary.cricketCounts[cnt]
+      const val = activeSummary.cricketCounts[cnt]
       if (val > 0) {
         rows.push({ label: `${cnt} COUNT`, value: val })
       }
     }
 
     return rows
-  }, [selectedDaySummary])
+  }, [activeSummary])
 
   return (
     <div className="space-y-5">
@@ -650,10 +659,29 @@ export function DailyRecordsView({
                   const now = new Date()
                   setCalMonth({ year: now.getFullYear(), month: now.getMonth() })
                   setSelectedDateKey(todayKey)
+                  setViewScope('day')
                 }}
-                className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-semibold text-slate-300 hover:bg-slate-800 hover:text-white transition"
+                className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                  viewScope === 'day' && selectedDateKey === todayKey
+                    ? 'border-cyan-400/60 bg-cyan-500/20 text-cyan-200'
+                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
               >
                 今天
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewScope('all')
+                  setShowAllSessions(false)
+                }}
+                className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                  viewScope === 'all'
+                    ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
+                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                全部數據
               </button>
               <button
                 type="button"
@@ -678,13 +706,17 @@ export function DailyRecordsView({
             {calendarCells.map((cell) => {
               const summary = summaryByDate.get(cell.dateKey)
               const isToday = cell.dateKey === todayKey
-              const isSelected = cell.dateKey === selectedDateKey
+              const isSelected =
+                viewScope === 'day' && cell.dateKey === selectedDateKey
 
               return (
                 <button
                   key={cell.dateKey}
                   type="button"
-                  onClick={() => setSelectedDateKey(cell.dateKey)}
+                  onClick={() => {
+                    setSelectedDateKey(cell.dateKey)
+                    setViewScope('day')
+                  }}
                   className={`h-16 sm:h-20 p-1.5 flex flex-col items-center justify-between transition text-center ${
                     isSelected
                       ? 'bg-cyan-500/20 ring-2 ring-inset ring-cyan-400'
@@ -725,38 +757,79 @@ export function DailyRecordsView({
           </div>
         </section>
 
-        {/* Right: Selected Day's Data + DARTSLIVE Awards Table */}
+        {/* Right: Selected Day OR All-Time Career Data + DARTSLIVE Awards Table */}
         <section className="lg:col-span-6 space-y-4">
           <div className="rounded-2xl border border-slate-800 bg-slate-900/75 overflow-hidden">
-            <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-800 bg-slate-950/70">
-              <div>
-                <h3 className="text-base font-black text-white">
-                  {selectedDateKey === todayKey
-                    ? '今日的數據'
-                    : `${selectedDateKey} 的數據`}
-                </h3>
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 border-b border-slate-800 bg-slate-950/70">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-black text-white">
+                    {viewScope === 'all'
+                      ? '全部累計數據'
+                      : selectedDateKey === todayKey
+                        ? '今日的數據'
+                        : `${selectedDateKey} 的數據`}
+                  </h3>
+
+                  {/* Scope Switcher: Single Day vs All-Time */}
+                  <div className="inline-flex rounded-lg bg-slate-900 p-0.5 border border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setViewScope('day')}
+                      className={`rounded-md px-2.5 py-0.5 text-[11px] font-bold transition ${
+                        viewScope === 'day'
+                          ? 'bg-cyan-500 text-slate-950 shadow'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {selectedDateKey === todayKey ? '今日' : '選定日期'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setViewScope('all')
+                        setShowAllSessions(false)
+                      }}
+                      className={`rounded-md px-2.5 py-0.5 text-[11px] font-bold transition ${
+                        viewScope === 'all'
+                          ? 'bg-amber-400 text-slate-950 shadow'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      全部數據
+                    </button>
+                  </div>
+                </div>
                 <p className="text-[11px] text-slate-400">
-                  點選左側月曆任一日期即可檢視該日練鏢與 Awards
+                  {viewScope === 'all'
+                    ? `彙整全部歷史紀錄（共 ${summaries.length} 個練鏢日、${allTimeSummary?.sessions.length ?? 0} 筆場次）`
+                    : '點選左側月曆任一日期檢視單日數據，或切換「全部數據」檢視生涯累計'}
                 </p>
               </div>
-              {selectedDaySummary?.dailyRating !== null &&
-                selectedDaySummary?.dailyRating !== undefined && (
+              {activeSummary?.dailyRating !== null &&
+                activeSummary?.dailyRating !== undefined && (
                   <div className="text-right">
                     <div className="text-[10px] font-bold uppercase text-slate-400">
-                      DAILY RT
+                      {viewScope === 'all' ? 'ALL-TIME RT' : 'DAILY RT'}
                     </div>
-                    <div className="text-2xl font-black font-mono text-cyan-300">
-                      {selectedDaySummary.dailyRating.toFixed(2)}
+                    <div
+                      className={`text-2xl font-black font-mono ${
+                        viewScope === 'all' ? 'text-amber-300' : 'text-cyan-300'
+                      }`}
+                    >
+                      {activeSummary.dailyRating.toFixed(2)}
                     </div>
                   </div>
                 )}
             </div>
 
-            {!selectedDaySummary ? (
+            {!activeSummary ? (
               <div className="p-8 text-center space-y-2">
                 <Target className="h-8 w-8 text-slate-600 mx-auto" />
                 <div className="text-sm font-semibold text-slate-300">
-                  這一天尚無練鏢紀錄
+                  {viewScope === 'all'
+                    ? '尚無任何歷史練鏢紀錄'
+                    : '這一天尚無練鏢紀錄'}
                 </div>
                 <p className="text-xs text-slate-500">
                   完成 01 Game、Cricket 或在「連線 / 練靶」完成 3 鏢試投，就會自動紀錄在此！
@@ -764,34 +837,36 @@ export function DailyRecordsView({
               </div>
             ) : (
               <div className="p-4 space-y-4">
-                {/* Day Quick Stats Row */}
+                {/* Quick Stats Row */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
                   <div className="rounded-xl bg-slate-950 border border-slate-800 p-2.5">
-                    <div className="text-[10px] text-slate-400">當日投鏢</div>
+                    <div className="text-[10px] text-slate-400">
+                      {viewScope === 'all' ? '累計投鏢' : '當日投鏢'}
+                    </div>
                     <div className="text-lg font-black font-mono text-white">
-                      {selectedDaySummary.totalDarts}
+                      {activeSummary.totalDarts}
                     </div>
                   </div>
                   <div className="rounded-xl bg-slate-950 border border-slate-800 p-2.5">
                     <div className="text-[10px] text-red-400">01 PPR</div>
                     <div className="text-lg font-black font-mono text-white">
-                      {selectedDaySummary.avgPPR !== null
-                        ? selectedDaySummary.avgPPR.toFixed(2)
+                      {activeSummary.avgPPR !== null
+                        ? activeSummary.avgPPR.toFixed(2)
                         : '-.--'}
                     </div>
                   </div>
                   <div className="rounded-xl bg-slate-950 border border-slate-800 p-2.5">
                     <div className="text-[10px] text-sky-400">CRICKET MPR</div>
                     <div className="text-lg font-black font-mono text-white">
-                      {selectedDaySummary.avgMPR !== null
-                        ? selectedDaySummary.avgMPR.toFixed(2)
+                      {activeSummary.avgMPR !== null
+                        ? activeSummary.avgMPR.toFixed(2)
                         : '-.--'}
                     </div>
                   </div>
                   <div className="rounded-xl bg-slate-950 border border-slate-800 p-2.5">
                     <div className="text-[10px] text-amber-400">勝場 / 完賽</div>
                     <div className="text-lg font-black font-mono text-white">
-                      {selectedDaySummary.wins} / {selectedDaySummary.totalGames}
+                      {activeSummary.wins} / {activeSummary.totalGames}
                     </div>
                   </div>
                 </div>
@@ -800,10 +875,10 @@ export function DailyRecordsView({
                 <div>
                   <div className="flex items-center gap-1.5 text-xs font-black tracking-wider text-white uppercase mb-2">
                     <Trophy className="h-3.5 w-3.5 text-amber-400" />
-                    AWARDS
+                    {viewScope === 'all' ? '累計 AWARDS' : 'AWARDS'}
                   </div>
                   <div className="rounded-xl border border-slate-800 bg-slate-950/75 divide-y divide-slate-800/80">
-                    {selectedDayAwardRows.map((row) => (
+                    {activeAwardRows.map((row) => (
                       <div
                         key={row.label}
                         className={`flex items-center justify-between px-4 py-2.5 text-sm ${
@@ -831,13 +906,18 @@ export function DailyRecordsView({
                   </div>
                 </div>
 
-                {/* Selected Day's Individual Sessions */}
+                {/* Individual Sessions List (Day or All-Time with date stamp) */}
                 <div>
                   <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-                    當日場次明細 ({selectedDaySummary.sessions.length})
+                    {viewScope === 'all'
+                      ? `全部場次明細 (${activeSummary.sessions.length})`
+                      : `當日場次明細 (${activeSummary.sessions.length})`}
                   </div>
                   <div className="rounded-xl border border-slate-800 bg-slate-950/60 divide-y divide-slate-800/70">
-                    {selectedDaySummary.sessions.map((s) => {
+                    {(viewScope === 'all' && !showAllSessions
+                      ? activeSummary.sessions.slice(0, 20)
+                      : activeSummary.sessions
+                    ).map((s) => {
                       const badge = KIND_BADGE[s.kind]
                       return (
                         <div
@@ -846,7 +926,9 @@ export function DailyRecordsView({
                         >
                           <div className="flex items-center gap-2">
                             <span className="font-mono text-slate-500">
-                              {formatClock(s.timestamp)}
+                              {viewScope === 'all'
+                                ? `${s.dateKey.slice(5)} ${formatClock(s.timestamp)}`
+                                : formatClock(s.timestamp)}
                             </span>
                             <span
                               className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${badge.cls}`}
@@ -929,6 +1011,17 @@ export function DailyRecordsView({
                       )
                     })}
                   </div>
+                  {viewScope === 'all' &&
+                    !showAllSessions &&
+                    activeSummary.sessions.length > 20 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllSessions(true)}
+                        className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-900 py-2 text-xs font-bold text-slate-300 hover:border-cyan-400/50 hover:text-white transition"
+                      >
+                        顯示全部 {activeSummary.sessions.length} 筆歷史場次
+                      </button>
+                    )}
                 </div>
               </div>
             )}
