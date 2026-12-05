@@ -18,6 +18,8 @@ export type MatchFormat = 'medley' | '01_only' | 'cricket_only'
 export interface GameConfig {
   mode: '01' | 'cricket' | 'match' | 'practice'
   players: string[]
+  /** Parallel to `players`: true = saved/tracked user, false = tmp user (not recorded) */
+  playerTracked?: boolean[]
   // 01 settings
   zeroOneStart: ZeroOneStartScore
   inRule: InOutRule

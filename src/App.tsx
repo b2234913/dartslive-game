@@ -48,7 +48,10 @@ import { DailyRecordsView } from './components/DailyRecordsView'
 import { GameLobby } from './components/GameLobby'
 import { GamePlayView } from './components/GamePlayView'
 import { InteractiveDartboard } from './components/InteractiveDartboard'
-import { MatchIntroSplash } from './components/MatchIntroSplash'
+import {
+  MatchIntroSplash,
+  type IntroSplashPlayer,
+} from './components/MatchIntroSplash'
 import { SoundSettingsModal } from './components/SoundSettingsModal'
 import { evaluateRoundAward, type DartAward } from './game/awards'
 import {
@@ -70,7 +73,6 @@ import {
   loadRecordsStore,
   recordPracticeRound,
   saveRecordsStore,
-  type UserLiveRatingStats,
   type UserRecordsStore,
 } from './storage/userRecords'
 import {
@@ -157,7 +159,7 @@ export default function App() {
     loadRecordsStore(),
   )
   const [selectedUser, setSelectedUser] = useState<string>(
-    () => loadRecordsStore().users[0]?.name ?? 'Player 1',
+    () => loadRecordsStore().users[0]?.name ?? '__ALL__',
   )
 
   const updateRecordsStore = useCallback(
@@ -182,7 +184,7 @@ export default function App() {
   const [introSplash, setIntroSplash] = useState<{
     title: string
     subtitle: string
-    players: UserLiveRatingStats[]
+    players: IntroSplashPlayer[]
   } | null>(null)
   const introTimerRef = useRef<number | null>(null)
 
@@ -209,8 +211,26 @@ export default function App() {
       window.clearTimeout(introTimerRef.current)
     }
     const records = recordsStoreRef.current.records
-    const playerStats = nextMatch.config.players.map((name) =>
-      computeUserLiveRating(records, name),
+    const playerStats: IntroSplashPlayer[] = nextMatch.config.players.map(
+      (name, idx) => {
+        const tracked = nextMatch.config.playerTracked?.[idx] !== false
+        const base = tracked
+          ? computeUserLiveRating(records, name)
+          : {
+              userName: name,
+              rating: null,
+              flight: null,
+              zeroOnePPR: null,
+              cricketMPR: null,
+              countUpAvg: null,
+              countUpGamesCount: 0,
+              practicePPR: null,
+              zeroOneGamesCount: 0,
+              cricketGamesCount: 0,
+              totalDarts: 0,
+            }
+        return { ...base, tracked }
+      },
     )
     const legTitle =
       nextMatch.activeLeg?.kind === '01'
@@ -317,7 +337,10 @@ export default function App() {
       initSpeechVoices()
       setFatBull(config.fatBull)
       updateRecordsStore((prev) =>
-        config.players.reduce((acc, name) => ensureUserInStore(acc, name), prev),
+        config.players.reduce((acc, name, idx) => {
+          if (config.playerTracked?.[idx] === false) return acc
+          return ensureUserInStore(acc, name)
+        }, prev),
       )
       const nextMatch = createMatchState(config)
       matchRef.current = nextMatch
@@ -404,8 +427,9 @@ export default function App() {
       if (effect.legWon) {
         if (nextMatch.activeLeg) {
           const completedLeg = nextMatch.activeLeg
+          const trackedFlags = nextMatch.config.playerTracked
           updateRecordsStore((prev) =>
-            appendCompletedLegRecords(prev, completedLeg),
+            appendCompletedLegRecords(prev, completedLeg, new Date(), trackedFlags),
           )
         }
         if (soundEnabledRef.current) {
@@ -487,8 +511,9 @@ export default function App() {
       next.activeLeg
     ) {
       const completedLeg = next.activeLeg
+      const trackedFlags = next.config.playerTracked
       updateRecordsStore((prev) =>
-        appendCompletedLegRecords(prev, completedLeg),
+        appendCompletedLegRecords(prev, completedLeg, new Date(), trackedFlags),
       )
       if (soundEnabledRef.current) {
         playVictorySound()
@@ -609,16 +634,18 @@ export default function App() {
           setRoundAward(award)
           const practiceUser =
             selectedUserRef.current === '__ALL__'
-              ? recordsStore.users[0]?.name ?? 'Player 1'
+              ? null
               : selectedUserRef.current
-          updateRecordsStore((prev) =>
-            recordPracticeRound(prev, {
-              userName: practiceUser,
-              darts: nextDarts,
-              fatBull: currentFatBull,
-              awardId: award?.id ?? null,
-            }),
-          )
+          if (practiceUser) {
+            updateRecordsStore((prev) =>
+              recordPracticeRound(prev, {
+                userName: practiceUser,
+                darts: nextDarts,
+                fatBull: currentFatBull,
+                awardId: award?.id ?? null,
+              }),
+            )
+          }
           if (award) {
             showAwardBanner(award, nextRoundTotal)
             if (soundEnabledRef.current) {
@@ -664,7 +691,6 @@ export default function App() {
       appendLog,
       applyDartToActiveMatch,
       handleMatchNextPlayer,
-      recordsStore.users,
       roundNumber,
       showAwardBanner,
       updateRecordsStore,
@@ -1125,6 +1151,10 @@ export default function App() {
             <GameLobby
               defaultFatBull={fatBull}
               savedUsers={recordsStore.users}
+              onAddSavedUser={(name) => {
+                updateRecordsStore((prev) => addUserProfile(prev, name))
+                setSelectedUser(name)
+              }}
               onStartGame={handleStartGame}
             />
           ))}
@@ -1322,19 +1352,30 @@ export default function App() {
                     </h2>
                     <select
                       value={
-                        selectedUser === '__ALL__'
-                          ? recordsStore.users[0]?.name ?? 'Player 1'
-                          : selectedUser
+                        selectedUser === '__ALL__' ? '__NONE__' : selectedUser
                       }
-                      onChange={(e) => setSelectedUser(e.target.value)}
+                      onChange={(e) =>
+                        setSelectedUser(
+                          e.target.value === '__NONE__'
+                            ? '__ALL__'
+                            : e.target.value,
+                        )
+                      }
                       className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-0.5 text-xs font-semibold text-cyan-300 focus:border-cyan-400 focus:outline-none"
                       title="選擇自由練靶要記錄在哪位玩家名下"
                     >
-                      {recordsStore.users.map((u) => (
-                        <option key={u.id} value={u.name}>
-                          記錄給：{u.name}
-                        </option>
-                      ))}
+                      {recordsStore.users.length === 0 ? (
+                        <option value="__NONE__">暫時試投（不紀錄）</option>
+                      ) : (
+                        <>
+                          {recordsStore.users.map((u) => (
+                            <option key={u.id} value={u.name}>
+                              記錄給：{u.name}
+                            </option>
+                          ))}
+                          <option value="__NONE__">暫時試投（不紀錄）</option>
+                        </>
+                      )}
                     </select>
                   </div>
                   <div className="flex items-center gap-2">

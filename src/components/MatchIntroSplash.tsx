@@ -2,11 +2,15 @@ import { Swords } from 'lucide-react'
 import type { UserLiveRatingStats } from '../storage/userRecords'
 import { RatingGauge } from './RatingGauge'
 
+export interface IntroSplashPlayer extends UserLiveRatingStats {
+  tracked: boolean
+}
+
 interface MatchIntroSplashProps {
   visible: boolean
   title: string
   subtitle: string
-  players: UserLiveRatingStats[]
+  players: IntroSplashPlayer[]
   onDismiss: () => void
 }
 
@@ -57,11 +61,18 @@ export function MatchIntroSplash({
               key={`${p.userName}-${idx}`}
               className="w-full rounded-2xl border border-slate-800 bg-slate-900/75 p-4 flex flex-col items-center gap-3"
             >
-              <div className="text-sm sm:text-base font-black text-white truncate max-w-full">
-                {p.userName}
+              <div className="flex items-center gap-1.5 max-w-full">
+                <span className="text-sm sm:text-base font-black text-white truncate">
+                  {p.userName}
+                </span>
+                {!p.tracked && (
+                  <span className="shrink-0 rounded bg-slate-800 border border-slate-700 px-1.5 py-0.5 text-[9px] font-bold text-slate-400">
+                    TMP
+                  </span>
+                )}
               </div>
 
-              <RatingGauge rating={p.rating} size="sm" />
+              <RatingGauge rating={p.tracked ? p.rating : null} size="sm" />
 
               <div className="mt-1 grid grid-cols-2 gap-3 w-full pt-2 border-t border-slate-800/80 text-center">
                 <div>

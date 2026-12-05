@@ -104,8 +104,46 @@ export interface UserRecordsStore {
   records: SessionRecord[]
 }
 
+export interface LobbyPlayerSlot {
+  name: string
+  tracked: boolean
+}
+
 const STORAGE_KEY = 'dartslive_user_records_v1'
+const LAST_PLAYERS_STORAGE_KEY = 'dartslive_last_lobby_players_v1'
 const ROLLING_WINDOW = 30
+
+export function loadLastLobbyPlayers(): LobbyPlayerSlot[] | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(LAST_PLAYERS_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed) || parsed.length === 0) return null
+    const valid = parsed.filter(
+      (item): item is LobbyPlayerSlot =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof (item as LobbyPlayerSlot).name === 'string' &&
+        typeof (item as LobbyPlayerSlot).tracked === 'boolean',
+    )
+    return valid.length > 0 ? valid.slice(0, 4) : null
+  } catch {
+    return null
+  }
+}
+
+export function saveLastLobbyPlayers(slots: LobbyPlayerSlot[]): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(
+      LAST_PLAYERS_STORAGE_KEY,
+      JSON.stringify(slots.slice(0, 4)),
+    )
+  } catch {
+    // Ignore storage quota error
+  }
+}
 
 export function toLocalDateKey(date = new Date()): string {
   const y = date.getFullYear()
@@ -120,19 +158,13 @@ function makeId(prefix: string): string {
 
 export function loadRecordsStore(): UserRecordsStore {
   if (typeof window === 'undefined') {
-    return {
-      users: [{ id: 'default_1', name: 'Player 1', createdAt: 0 }],
-      records: [],
-    }
+    return { users: [], records: [] }
   }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<UserRecordsStore>
-      const users =
-        Array.isArray(parsed.users) && parsed.users.length > 0
-          ? parsed.users
-          : [{ id: 'default_1', name: 'Player 1', createdAt: Date.now() }]
+      const users = Array.isArray(parsed.users) ? parsed.users : []
       const records = Array.isArray(parsed.records) ? parsed.records : []
       return { users, records }
     }
@@ -140,7 +172,7 @@ export function loadRecordsStore(): UserRecordsStore {
     // Fallback to clean store
   }
   return {
-    users: [{ id: 'default_1', name: 'Player 1', createdAt: Date.now() }],
+    users: [],
     records: [],
   }
 }
@@ -180,7 +212,6 @@ export function deleteUserProfile(
   store: UserRecordsStore,
   userId: string,
 ): UserRecordsStore {
-  if (store.users.length <= 1) return store
   return {
     ...store,
     users: store.users.filter((u) => u.id !== userId),
@@ -225,46 +256,107 @@ function countHitsStats(darts: DartHit[]): {
 export function buildRecordsFromCompletedLeg(
   leg: ActiveLegState,
   now = new Date(),
+  playerTracked?: boolean[],
 ): SessionRecord[] {
   if (leg.winnerIndex === null) return []
   const dateKey = toLocalDateKey(now)
   const timestamp = now.getTime()
+  const isTracked = (idx: number) => playerTracked?.[idx] !== false
 
   if (leg.kind === '01') {
-    return leg.players.map((player, pIdx) => {
-      const playerHistory = leg.history.filter((h) => h.playerIndex === pIdx)
-      const allDarts = playerHistory.flatMap((h) => h.darts)
-      const { sBullCount, dBullCount, bullCount, tripleCount } =
-        countHitsStats(allDarts)
-      const awards = playerHistory
-        .map((h) => h.award?.id)
-        .filter((id): id is AwardId => Boolean(id))
+    return leg.players
+      .map((player, pIdx) => {
+        if (!isTracked(pIdx)) return null
+        const playerHistory = leg.history.filter((h) => h.playerIndex === pIdx)
+        const allDarts = playerHistory.flatMap((h) => h.darts)
+        const { sBullCount, dBullCount, bullCount, tripleCount } =
+          countHitsStats(allDarts)
+        const awards = playerHistory
+          .map((h) => h.award?.id)
+          .filter((id): id is AwardId => Boolean(id))
 
-      const ppd =
-        player.dartsThrown > 0 ? player.pointsScored / player.dartsThrown : 0
-      return {
-        id: makeId('rec'),
-        dateKey,
-        timestamp,
-        userName: player.name,
-        kind: String(leg.startScore) as '301' | '501' | '701',
-        won: leg.winnerIndex === pIdx,
-        dartsThrown: player.dartsThrown,
-        pointsScored: player.pointsScored,
-        cricketMarks: 0,
-        ppd,
-        ppr: ppd * 3,
-        sBullCount,
-        dBullCount,
-        bullCount,
-        tripleCount,
-        awards,
-      }
-    })
+        const ppd =
+          player.dartsThrown > 0 ? player.pointsScored / player.dartsThrown : 0
+        return {
+          id: makeId('rec'),
+          dateKey,
+          timestamp,
+          userName: player.name,
+          kind: String(leg.startScore) as '301' | '501' | '701',
+          won: leg.winnerIndex === pIdx,
+          dartsThrown: player.dartsThrown,
+          pointsScored: player.pointsScored,
+          cricketMarks: 0,
+          ppd,
+          ppr: ppd * 3,
+          sBullCount,
+          dBullCount,
+          bullCount,
+          tripleCount,
+          awards,
+        } satisfies SessionRecord
+      })
+      .filter((r) => r !== null)
   }
 
   if (leg.kind === 'practice') {
-    return leg.players.map((player, pIdx) => {
+    return leg.players
+      .map((player, pIdx) => {
+        if (!isTracked(pIdx)) return null
+        const playerHistory = leg.history.filter((h) => h.playerIndex === pIdx)
+        const allDarts = playerHistory.flatMap((h) => h.darts)
+        const { sBullCount, dBullCount, bullCount, tripleCount } =
+          countHitsStats(allDarts)
+        const awards = playerHistory
+          .map((h) => h.award?.id)
+          .filter((id): id is AwardId => Boolean(id))
+
+        const cricketCounts: CricketCountMap = {}
+        if (leg.practiceMode === 'cricket_count_up') {
+          for (const turn of playerHistory) {
+            const m = turn.marksDelta
+            if (m >= 5 && m <= 9) {
+              const key = m as CricketMarkCountKey
+              cricketCounts[key] = (cricketCounts[key] ?? 0) + 1
+            }
+          }
+        }
+
+        const ppd =
+          player.dartsThrown > 0 ? player.score / player.dartsThrown : 0
+        const mpr =
+          leg.practiceMode === 'cricket_count_up' && player.dartsThrown > 0
+            ? (player.totalMarks / player.dartsThrown) * 3
+            : undefined
+
+        return {
+          id: makeId('rec'),
+          dateKey,
+          timestamp,
+          userName: player.name,
+          kind: leg.practiceMode,
+          won: leg.players.length > 1 ? leg.winnerIndex === pIdx : undefined,
+          dartsThrown: player.dartsThrown,
+          pointsScored: player.score,
+          cricketMarks: player.totalMarks,
+          ppd,
+          ppr: ppd * 3,
+          mpr,
+          sBullCount,
+          dBullCount,
+          bullCount,
+          tripleCount,
+          awards,
+          cricketCounts:
+            leg.practiceMode === 'cricket_count_up' ? cricketCounts : undefined,
+        } satisfies SessionRecord
+      })
+      .filter((r) => r !== null)
+  }
+
+  return leg.players
+    .map((player, pIdx) => {
+      if (!isTracked(pIdx)) return null
       const playerHistory = leg.history.filter((h) => h.playerIndex === pIdx)
       const allDarts = playerHistory.flatMap((h) => h.darts)
       const { sBullCount, dBullCount, bullCount, tripleCount } =
@@ -274,86 +366,36 @@ export function buildRecordsFromCompletedLeg(
         .filter((id): id is AwardId => Boolean(id))
 
       const cricketCounts: CricketCountMap = {}
-      if (leg.practiceMode === 'cricket_count_up') {
-        for (const turn of playerHistory) {
-          const m = turn.marksDelta
-          if (m >= 5 && m <= 9) {
-            const key = m as CricketMarkCountKey
-            cricketCounts[key] = (cricketCounts[key] ?? 0) + 1
-          }
+      for (const turn of playerHistory) {
+        const m = turn.marksDelta
+        if (m >= 5 && m <= 9) {
+          const key = m as CricketMarkCountKey
+          cricketCounts[key] = (cricketCounts[key] ?? 0) + 1
         }
       }
 
-      const ppd =
-        player.dartsThrown > 0 ? player.score / player.dartsThrown : 0
       const mpr =
-        leg.practiceMode === 'cricket_count_up' && player.dartsThrown > 0
-          ? (player.totalMarks / player.dartsThrown) * 3
-          : undefined
-
+        player.dartsThrown > 0 ? (player.totalMarks / player.dartsThrown) * 3 : 0
       return {
         id: makeId('rec'),
         dateKey,
         timestamp,
         userName: player.name,
-        kind: leg.practiceMode,
-        won: leg.players.length > 1 ? leg.winnerIndex === pIdx : undefined,
+        kind: 'cricket',
+        won: leg.winnerIndex === pIdx,
         dartsThrown: player.dartsThrown,
         pointsScored: player.score,
         cricketMarks: player.totalMarks,
-        ppd,
-        ppr: ppd * 3,
         mpr,
         sBullCount,
         dBullCount,
         bullCount,
         tripleCount,
         awards,
-        cricketCounts:
-          leg.practiceMode === 'cricket_count_up' ? cricketCounts : undefined,
-      }
+        cricketCounts,
+      } satisfies SessionRecord
     })
-  }
-
-  return leg.players.map((player, pIdx) => {
-    const playerHistory = leg.history.filter((h) => h.playerIndex === pIdx)
-    const allDarts = playerHistory.flatMap((h) => h.darts)
-    const { sBullCount, dBullCount, bullCount, tripleCount } =
-      countHitsStats(allDarts)
-    const awards = playerHistory
-      .map((h) => h.award?.id)
-      .filter((id): id is AwardId => Boolean(id))
-
-    const cricketCounts: CricketCountMap = {}
-    for (const turn of playerHistory) {
-      const m = turn.marksDelta
-      if (m >= 5 && m <= 9) {
-        const key = m as CricketMarkCountKey
-        cricketCounts[key] = (cricketCounts[key] ?? 0) + 1
-      }
-    }
-
-    const mpr =
-      player.dartsThrown > 0 ? (player.totalMarks / player.dartsThrown) * 3 : 0
-    return {
-      id: makeId('rec'),
-      dateKey,
-      timestamp,
-      userName: player.name,
-      kind: 'cricket',
-      won: leg.winnerIndex === pIdx,
-      dartsThrown: player.dartsThrown,
-      pointsScored: player.score,
-      cricketMarks: player.totalMarks,
-      mpr,
-      sBullCount,
-      dBullCount,
-      bullCount,
-      tripleCount,
-      awards,
-      cricketCounts,
-    }
-  })
+    .filter((r) => r !== null)
 }
 
 /**
@@ -446,8 +488,9 @@ export function appendCompletedLegRecords(
   store: UserRecordsStore,
   leg: ActiveLegState,
   now = new Date(),
+  playerTracked?: boolean[],
 ): UserRecordsStore {
-  const newRecords = buildRecordsFromCompletedLeg(leg, now)
+  const newRecords = buildRecordsFromCompletedLeg(leg, now, playerTracked)
   if (newRecords.length === 0) return store
 
   let next = store

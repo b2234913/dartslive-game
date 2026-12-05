@@ -341,22 +341,20 @@ export function DailyRecordsView({
                 >
                   {u.name}
                 </button>
-                {store.users.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onDeleteUser(u.id)
-                      if (selectedUser === u.name) {
-                        const fallback = store.users.find((x) => x.id !== u.id)
-                        onSelectUser(fallback?.name ?? '__ALL__')
-                      }
-                    }}
-                    className="pr-2 text-slate-500 hover:text-rose-400 transition"
-                    title="移除此玩家檔案"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDeleteUser(u.id)
+                    if (selectedUser === u.name) {
+                      const fallback = store.users.find((x) => x.id !== u.id)
+                      onSelectUser(fallback?.name ?? '__ALL__')
+                    }
+                  }}
+                  className="pr-2 text-slate-500 hover:text-rose-400 transition"
+                  title="移除此玩家檔案"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
               </div>
             )
           })}

@@ -127,4 +127,31 @@ describe('User Profiles & Daily Practice Records', () => {
     expect(live.zeroOneGamesCount).toBe(1)
     expect(live.cricketGamesCount).toBe(1)
   })
+
+  it('skips saving records and users for tmp (untracked) players', () => {
+    let store: UserRecordsStore = { users: [], records: [] }
+    let zState = createZeroOneState({
+      players: ['Shooter', 'Player 2'],
+      startScore: 301,
+      inRule: 'open',
+      outRule: 'open',
+      fatBull: true,
+      maxRounds: 15,
+    })
+
+    // Shooter wins quickly in 2 turns while Player 2 is tmp (tracked = false)
+    zState = applyZeroOneDart(zState, T20).state
+    zState = applyZeroOneDart(zState, T20).state
+    zState = applyZeroOneDart(zState, T20).state
+    zState = advanceZeroOneTurn(zState) // P2
+    zState = advanceZeroOneTurn(zState) // Back to Shooter
+    zState = applyZeroOneDart(zState, T20).state
+    zState = applyZeroOneDart(zState, T20).state
+    zState = applyZeroOneDart(zState, S1).state
+
+    store = appendCompletedLegRecords(store, zState, new Date(), [true, false])
+    expect(store.records).toHaveLength(1)
+    expect(store.records[0].userName).toBe('Shooter')
+    expect(store.users.map((u) => u.name)).toEqual(['Shooter'])
+  })
 })

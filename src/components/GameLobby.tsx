@@ -6,7 +6,9 @@ import {
   Swords,
   Target,
   Trash2,
+  UserCheck,
   Users,
+  UserX,
 } from 'lucide-react'
 import { useState } from 'react'
 import { buildLegPlan } from '../game/matchEngine'
@@ -20,11 +22,17 @@ import type {
   PracticeMode,
   ZeroOneStartScore,
 } from '../game/types'
-import type { UserProfile } from '../storage/userRecords'
+import {
+  loadLastLobbyPlayers,
+  saveLastLobbyPlayers,
+  type LobbyPlayerSlot,
+  type UserProfile,
+} from '../storage/userRecords'
 
 interface GameLobbyProps {
   defaultFatBull: boolean
   savedUsers: UserProfile[]
+  onAddSavedUser: (name: string) => void
   onStartGame: (config: GameConfig) => void
 }
 
@@ -68,17 +76,46 @@ const PRACTICE_MODES: Array<{
   },
 ]
 
+function buildInitialPlayerSlots(savedUsers: UserProfile[]): LobbyPlayerSlot[] {
+  const last = loadLastLobbyPlayers()
+  if (last && last.length > 0) {
+    return last.map((slot, idx) => {
+      if (slot.tracked) {
+        const exists = savedUsers.some(
+          (u) => u.name.toLowerCase() === slot.name.toLowerCase(),
+        )
+        if (exists) return slot
+        if (savedUsers[0]) {
+          return { name: savedUsers[0].name, tracked: true }
+        }
+        return { name: `Player ${idx + 1}`, tracked: false }
+      }
+      return slot
+    })
+  }
+
+  // First-time defaults:
+  // - If saved users exist, default P1 to the first tracked user (and P2 to Tmp Player 2 unless a 2nd user exists? Better: P2 defaults to Tmp Player 2 so solo/casual friend matches don't pollute stats!)
+  // - If no saved users yet, P1 & P2 default to Tmp users ("Player 1", "Player 2")
+  const p1: LobbyPlayerSlot =
+    savedUsers.length > 0
+      ? { name: savedUsers[0].name, tracked: true }
+      : { name: 'Player 1', tracked: false }
+  const p2: LobbyPlayerSlot = { name: 'Player 2', tracked: false }
+  return [p1, p2]
+}
+
 export function GameLobby({
   defaultFatBull,
   savedUsers,
+  onAddSavedUser,
   onStartGame,
 }: GameLobbyProps) {
   const [mode, setMode] = useState<GameConfig['mode']>('01')
-  const [players, setPlayers] = useState<string[]>(() => {
-    const first = savedUsers[0]?.name ?? 'Player 1'
-    const second = savedUsers[1]?.name ?? 'Player 2'
-    return [first, second]
-  })
+  const [players, setPlayers] = useState<LobbyPlayerSlot[]>(() =>
+    buildInitialPlayerSlots(savedUsers),
+  )
+  const [newSavedUserName, setNewSavedUserName] = useState('')
   const [zeroOneStart, setZeroOneStart] = useState<ZeroOneStartScore>(501)
   const [inRule, setInRule] = useState<InOutRule>('open')
   const [outRule, setOutRule] = useState<InOutRule>('open')
@@ -91,16 +128,17 @@ export function GameLobby({
   const [matchFormat, setMatchFormat] = useState<MatchFormat>('medley')
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('count_up')
 
-  const effectivePlayers =
+  const effectiveSlots: LobbyPlayerSlot[] =
     mode === 'match' && players.length < 2
-      ? [...players, 'Player 2']
+      ? [...players, { name: 'Player 2', tracked: false }]
       : players
 
   const previewConfig: GameConfig = {
     mode,
-    players: effectivePlayers.map(
-      (name, i) => name.trim() || `Player ${i + 1}`,
+    players: effectiveSlots.map(
+      (slot, i) => slot.name.trim() || `Player ${i + 1}`,
     ),
+    playerTracked: effectiveSlots.map((slot) => slot.tracked),
     zeroOneStart,
     inRule,
     outRule,
@@ -118,16 +156,21 @@ export function GameLobby({
   const handleModeChange = (nextMode: GameConfig['mode']) => {
     setMode(nextMode)
     if (nextMode === 'match' && players.length < 2) {
-      setPlayers((prev) => [...prev, `Player ${prev.length + 1}`])
+      setPlayers((prev) => [
+        ...prev,
+        { name: `Player ${prev.length + 1}`, tracked: false },
+      ])
     } else if (nextMode === 'practice' && players.length > 1) {
-      // Practice defaults neatly to solo (user can still click + 新增玩家 for multiplayer practice!)
       setPlayers((prev) => [prev[0]])
     }
   }
 
   const handleAddPlayer = () => {
     if (players.length >= 4) return
-    setPlayers((prev) => [...prev, `Player ${prev.length + 1}`])
+    setPlayers((prev) => [
+      ...prev,
+      { name: `Player ${prev.length + 1}`, tracked: false },
+    ])
   }
 
   const handleRemovePlayer = (idx: number) => {
@@ -136,8 +179,54 @@ export function GameLobby({
     setPlayers((prev) => prev.filter((_, i) => i !== idx))
   }
 
-  const handleRenamePlayer = (idx: number, value: string) => {
-    setPlayers((prev) => prev.map((p, i) => (i === idx ? value : p)))
+  const handleToggleSlotTracked = (idx: number, tracked: boolean) => {
+    setPlayers((prev) =>
+      prev.map((slot, i) => {
+        if (i !== idx) return slot
+        if (tracked) {
+          // Pick a saved user not yet used by other tracked slots, or fallback to savedUsers[0]
+          const usedNames = new Set(
+            prev
+              .filter((s, si) => si !== idx && s.tracked)
+              .map((s) => s.name.toLowerCase()),
+          )
+          const available =
+            savedUsers.find((u) => !usedNames.has(u.name.toLowerCase())) ??
+            savedUsers[0]
+          return {
+            name: available ? available.name : slot.name,
+            tracked: true,
+          }
+        }
+        return { name: `Player ${idx + 1}`, tracked: false }
+      }),
+    )
+  }
+
+  const handleChangeSlotName = (idx: number, value: string) => {
+    setPlayers((prev) =>
+      prev.map((slot, i) => (i === idx ? { ...slot, name: value } : slot)),
+    )
+  }
+
+  const handleCreateSavedUser = () => {
+    const trimmed = newSavedUserName.trim()
+    if (!trimmed) return
+    onAddSavedUser(trimmed)
+    // Auto-assign the newly created saved user into the first Tmp slot (or P1 if all tracked)
+    setPlayers((prev) => {
+      const firstTmp = prev.findIndex((s) => !s.tracked)
+      const targetIdx = firstTmp >= 0 ? firstTmp : 0
+      return prev.map((s, i) =>
+        i === targetIdx ? { name: trimmed, tracked: true } : s,
+      )
+    })
+    setNewSavedUserName('')
+  }
+
+  const handleLaunchGame = () => {
+    saveLastLobbyPlayers(effectiveSlots)
+    onStartGame(previewConfig)
   }
 
   return (
@@ -612,10 +701,10 @@ export function GameLobby({
               <div className="flex items-center gap-2">
                 <Users className="h-4 w-4 text-cyan-400" />
                 <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-                  玩家設定 ({effectivePlayers.length} / 4)
+                  玩家設定 ({effectiveSlots.length} / 4)
                 </h3>
               </div>
-              {effectivePlayers.length < 4 && (
+              {effectiveSlots.length < 4 && (
                 <button
                   type="button"
                   onClick={handleAddPlayer}
@@ -628,7 +717,7 @@ export function GameLobby({
             </div>
 
             <div className="space-y-2.5">
-              {effectivePlayers.map((name, idx) => {
+              {effectiveSlots.map((slot, idx) => {
                 const badgeColors = [
                   'bg-cyan-500 text-slate-950',
                   'bg-rose-500 text-white',
@@ -636,85 +725,136 @@ export function GameLobby({
                   'bg-amber-400 text-slate-950',
                 ]
                 const canRemove =
-                  effectivePlayers.length > (mode === 'match' ? 2 : 1)
+                  effectiveSlots.length > (mode === 'match' ? 2 : 1)
                 return (
-                  <div key={idx} className="flex items-center gap-2">
-                    <span
-                      className={`h-8 w-8 shrink-0 rounded-lg font-black text-xs flex items-center justify-center ${badgeColors[idx % badgeColors.length]}`}
-                    >
-                      P{idx + 1}
-                    </span>
-                    <input
-                      type="text"
-                      value={name}
-                      onChange={(e) => handleRenamePlayer(idx, e.target.value)}
-                      maxLength={16}
-                      placeholder={`Player ${idx + 1}`}
-                      className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-semibold text-white focus:border-cyan-400 focus:outline-none"
-                    />
-                    {canRemove && (
-                      <button
-                        type="button"
-                        onClick={() => handleRemovePlayer(idx)}
-                        className="rounded-lg border border-slate-800 bg-slate-950 p-2 text-slate-500 hover:text-rose-400 transition"
-                        title="移除玩家"
+                  <div
+                    key={idx}
+                    className={`rounded-xl border p-2.5 space-y-2 transition ${
+                      slot.tracked
+                        ? 'border-cyan-500/45 bg-cyan-500/5'
+                        : 'border-slate-800 bg-slate-950/60'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`h-8 w-8 shrink-0 rounded-lg font-black text-xs flex items-center justify-center ${badgeColors[idx % badgeColors.length]}`}
                       >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
+                        P{idx + 1}
+                      </span>
+
+                      {/* Tracked (Saved User) vs Tmp (Unrecorded) toggle */}
+                      <div className="inline-flex rounded-lg bg-slate-950 p-0.5 border border-slate-800 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSlotTracked(idx, true)}
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold transition ${
+                            slot.tracked
+                              ? 'bg-cyan-500 text-slate-950'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                          title="記錄此玩家的每日練鏢數據與 Rating"
+                        >
+                          <UserCheck className="h-3 w-3" />
+                          記錄
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSlotTracked(idx, false)}
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold transition ${
+                            !slot.tracked
+                              ? 'bg-slate-700 text-white'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                          title="暫時玩家（不記錄每日數據與 Rating）"
+                        >
+                          <UserX className="h-3 w-3" />
+                          暫時
+                        </button>
+                      </div>
+
+                      {/* Name selector (dropdown for tracked user, text input for tmp user) */}
+                      {slot.tracked && savedUsers.length > 0 ? (
+                        <select
+                          value={slot.name}
+                          onChange={(e) =>
+                            handleChangeSlotName(idx, e.target.value)
+                          }
+                          className="flex-1 min-w-0 rounded-lg border border-cyan-500/40 bg-slate-950 px-2.5 py-1.5 text-sm font-bold text-cyan-100 focus:border-cyan-400 focus:outline-none"
+                        >
+                          {!savedUsers.some((u) => u.name === slot.name) && (
+                            <option value={slot.name}>{slot.name}</option>
+                          )}
+                          {savedUsers.map((u) => (
+                            <option key={u.id} value={u.name}>
+                              {u.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          value={slot.name}
+                          onChange={(e) =>
+                            handleChangeSlotName(idx, e.target.value)
+                          }
+                          maxLength={16}
+                          placeholder={
+                            slot.tracked
+                              ? '輸入要建立記錄的玩家名稱'
+                              : `Player ${idx + 1} (暫時不紀錄)`
+                          }
+                          className="flex-1 min-w-0 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-sm font-semibold text-white focus:border-cyan-400 focus:outline-none"
+                        />
+                      )}
+
+                      {canRemove && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePlayer(idx)}
+                          className="rounded-lg border border-slate-800 bg-slate-950 p-1.5 text-slate-500 hover:text-rose-400 transition shrink-0"
+                          title="移除玩家"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )
               })}
             </div>
 
-            {/* Quick-pick saved user profiles */}
-            {savedUsers.length > 0 && (
-              <div className="pt-2 border-t border-slate-800/80">
-                <div className="text-[11px] text-slate-400 mb-1.5">
-                  快速帶入已儲存玩家（點擊填入 P1 / 空白欄，對戰完會自動記錄每日數據）：
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {savedUsers.map((u) => {
-                    const alreadyIn = effectivePlayers.some(
-                      (p) => p.trim().toLowerCase() === u.name.toLowerCase(),
-                    )
-                    return (
-                      <button
-                        key={u.id}
-                        type="button"
-                        onClick={() => {
-                          if (alreadyIn) return
-                          setPlayers((prev) => {
-                            const defaultSlot = prev.findIndex((p) =>
-                              /^Player \d+$/i.test(p.trim()),
-                            )
-                            if (defaultSlot >= 0) {
-                              return prev.map((p, i) =>
-                                i === defaultSlot ? u.name : p,
-                              )
-                            }
-                            if (prev.length < 4) return [...prev, u.name]
-                            return [u.name, ...prev.slice(1)]
-                          })
-                        }}
-                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
-                          alreadyIn
-                            ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300'
-                            : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-cyan-400 hover:text-white'
-                        }`}
-                      >
-                        {alreadyIn ? `✓ ${u.name}` : `+ ${u.name}`}
-                      </button>
-                    )
-                  })}
-                </div>
+            {/* Inline Quick-Add Saved User */}
+            <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
+              <div className="text-[11px] text-slate-400">
+                新增要長期記錄 Rating 與每日練鏢的玩家（下次開啟會自動選擇上次對戰的人）：
               </div>
-            )}
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newSavedUserName}
+                  onChange={(e) => setNewSavedUserName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleCreateSavedUser()
+                  }}
+                  placeholder="輸入新玩家名稱（例如 Victor）…"
+                  maxLength={16}
+                  className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleCreateSavedUser}
+                  className="inline-flex items-center gap-1 rounded-xl border border-cyan-500/40 bg-cyan-500/20 px-3 py-1.5 text-xs font-bold text-cyan-200 hover:bg-cyan-500/30 transition shrink-0"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  新增記錄玩家
+                </button>
+              </div>
+            </div>
           </div>
 
           <button
             type="button"
-            onClick={() => onStartGame(previewConfig)}
+            onClick={handleLaunchGame}
             className="w-full inline-flex items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 px-6 py-4 text-base sm:text-lg font-black tracking-wide text-slate-950 shadow-xl shadow-cyan-500/25 hover:brightness-110 active:scale-[0.99] transition"
           >
             <Play className="h-5 w-5 fill-current" />
