@@ -255,7 +255,7 @@ export class WebBluetoothBoardClient {
   async connect(options: { scanAll?: boolean } = {}): Promise<void> {
     if (!isWebBluetoothSupported()) {
       const error =
-        '此瀏覽器不支援 Web Bluetooth API（若使用 iPhone/iPad，請改用「桌機橋接模式」或 Bluefy 瀏覽器）'
+        '此瀏覽器不支援 Web Bluetooth API（Android / 電腦請使用 Chrome 或 Edge；iPhone / iPad 請改用支援 Web BLE 的 Bluefy 瀏覽器）'
       this.callbacks.onConnectionChange({
         mode: 'bluetooth',
         status: 'error',
@@ -266,7 +266,7 @@ export class WebBluetoothBoardClient {
 
     if (!isSecureContextForBluetooth()) {
       const error =
-        'Web Bluetooth 必須在 HTTPS 或 localhost 下才能使用。若透過 Tailscale 連線，請改用「桌機橋接模式」或使用 tailscale serve 開啟 HTTPS。'
+        'Web Bluetooth 必須在 HTTPS 或 localhost 安全環境下才能使用，請改用 HTTPS 網址開啟。'
       this.callbacks.onConnectionChange({
         mode: 'bluetooth',
         status: 'error',

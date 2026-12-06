@@ -2005,6 +2005,12 @@ export default function App() {
                   {connection.detail}
                 </p>
               )}
+
+              {selectedMode === 'bluetooth' && (
+                <p className="mt-2 text-[11px] text-slate-500">
+                  支援機型：<strong className="text-slate-300">DARTSLIVE Home</strong>（BLE 低功耗藍牙）；舊款 <strong className="text-slate-400">DARTSLIVE-200S</strong> 採用藍牙鍵盤（HID）協定，瀏覽器 Web Bluetooth 無法掃描。
+                </p>
+              )}
             </section>
 
             {/* Free Practice Dartboard + Packet Inspector */}
