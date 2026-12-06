@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   Gamepad2,
+  Keyboard,
   Maximize2,
   Mic,
   MicOff,
@@ -20,6 +21,7 @@ import {
   Timer,
   Trash2,
   Trophy,
+  Upload,
   Volume2,
   VolumeX,
 } from 'lucide-react'
@@ -29,6 +31,20 @@ import {
   DARTSLIVE_SERVICE_UUIDS,
   formatBytesHex,
 } from './board/dartsliveProtocol'
+import {
+  bindHidKey,
+  buildCalibrationSequence,
+  buildHidKeySignature,
+  describeHidTarget,
+  hidTargetToBoardEvent,
+  isEditableElement,
+  loadHid200sKeymap,
+  parseHid200sKeymapJson,
+  saveHid200sKeymap,
+  type Hid200sKeyCapture,
+  type Hid200sKeymap,
+  type Hid200sTarget,
+} from './board/hid200sAdapter'
 import {
   getHitScore,
   getSegmentKey,
@@ -117,6 +133,7 @@ import {
   playGameStartSound,
   playHitSound,
   playRoundMoodStinger,
+  playSlotSound,
   playVictorySound,
   preloadCustomSoundClips,
   type SoundProfileOverride,
@@ -1131,7 +1148,237 @@ export default function App() {
     }
   }, [appendLog])
 
+  // --- DARTSLIVE-200S Bluetooth HID Keyboard Mode State ---
+  const [hidKeymap, setHidKeymap] = useState<Hid200sKeymap>(() =>
+    loadHid200sKeymap(),
+  )
+  const [hidLastCapture, setHidLastCapture] =
+    useState<Hid200sKeyCapture | null>(null)
+  const [hidLearningTarget, setHidLearningTarget] =
+    useState<Hid200sTarget | null>(null)
+  const [hidWizardQueue, setHidWizardQueue] = useState<Hid200sTarget[]>([])
+  const [hidWizardIndex, setHidWizardIndex] = useState(0)
+  const [hidBoardClickBinds, setHidBoardClickBinds] = useState(true)
+  const [hidStatusMsg, setHidStatusMsg] = useState<string | null>(null)
+
+  const hidKeymapRef = useRef(hidKeymap)
+  useEffect(() => {
+    hidKeymapRef.current = hidKeymap
+  }, [hidKeymap])
+
+  const hidLearningTargetRef = useRef(hidLearningTarget)
+  useEffect(() => {
+    hidLearningTargetRef.current = hidLearningTarget
+  }, [hidLearningTarget])
+
+  const hidWizardQueueRef = useRef(hidWizardQueue)
+  useEffect(() => {
+    hidWizardQueueRef.current = hidWizardQueue
+  }, [hidWizardQueue])
+
+  const hidWizardIndexRef = useRef(hidWizardIndex)
+  useEffect(() => {
+    hidWizardIndexRef.current = hidWizardIndex
+  }, [hidWizardIndex])
+
+  useEffect(() => {
+    if (selectedMode !== 'hid200s') return
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return
+      if (isEditableElement(e.target)) return
+
+      const signature = buildHidKeySignature(e)
+      if (!signature) return
+
+      const learning = hidLearningTargetRef.current
+      if (learning) {
+        e.preventDefault()
+        const nextMap = bindHidKey(hidKeymapRef.current, signature, learning)
+        saveHid200sKeymap(nextMap)
+        hidKeymapRef.current = nextMap
+        setHidKeymap(nextMap)
+        setHidLastCapture({
+          signature,
+          key: e.key,
+          code: e.code,
+          timestamp: Date.now(),
+          mappedTarget: learning,
+        })
+        const targetLabel = describeHidTarget(learning)
+        appendLog(`[200S HID] 已綁定按鍵 ${signature} → ${targetLabel}`)
+
+        const queue = hidWizardQueueRef.current
+        const idx = hidWizardIndexRef.current
+        if (queue.length > 0 && idx < queue.length) {
+          const nextIdx = idx + 1
+          if (nextIdx < queue.length) {
+            setHidWizardIndex(nextIdx)
+            setHidLearningTarget(queue[nextIdx])
+            setHidStatusMsg(
+              `✓ 已綁定 ${targetLabel}（${signature}），請繼續戳下一個目標！`,
+            )
+            if (soundEnabledRef.current) {
+              playSlotSound('single')
+            }
+          } else {
+            setHidWizardQueue([])
+            setHidWizardIndex(0)
+            setHidLearningTarget(null)
+            setHidStatusMsg('🎉 全部依序校正完成！已自動儲存對應表，可以開始對戰！')
+            if (soundEnabledRef.current) {
+              playSlotSound('triple')
+            }
+          }
+        } else {
+          setHidLearningTarget(null)
+          setHidStatusMsg(`✓ 已成功綁定 ${targetLabel} ← ${signature}`)
+          if (soundEnabledRef.current) {
+            playSlotSound('double')
+          }
+        }
+        return
+      }
+
+      const mapped = hidKeymapRef.current[signature] ?? null
+      setHidLastCapture({
+        signature,
+        key: e.key,
+        code: e.code,
+        timestamp: Date.now(),
+        mappedTarget: mapped,
+      })
+
+      if (mapped) {
+        e.preventDefault()
+        handleEventRef.current(hidTargetToBoardEvent(mapped, signature))
+      } else if (activeViewRef.current === 'board') {
+        appendLog(
+          `[200S HID] 偵測到未綁定按鍵：${signature} (key="${e.key}", code="${e.code}")`,
+        )
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [selectedMode, appendLog])
+
+  const hidBoundCount = Object.keys(hidKeymap).length
+
+  const hidBoundSegmentKeys = useMemo(() => {
+    const set = new Set<string>()
+    for (const target of Object.values(hidKeymap)) {
+      if (target.type === 'HIT') {
+        set.add(getSegmentKey(target.number, target.ring))
+      }
+    }
+    return set
+  }, [hidKeymap])
+
+  const boardHighlightedKeys = useMemo(() => {
+    if (selectedMode !== 'hid200s') return testedSegmentKeys
+    const merged = new Set<string>(testedSegmentKeys)
+    for (const k of hidBoundSegmentKeys) {
+      merged.add(k)
+    }
+    return merged
+  }, [selectedMode, testedSegmentKeys, hidBoundSegmentKeys])
+
+  const startHidWizard = (includeInnerSingle = false) => {
+    const queue = buildCalibrationSequence(includeInnerSingle)
+    setHidWizardQueue(queue)
+    setHidWizardIndex(0)
+    setHidLearningTarget(queue[0] ?? null)
+    setHidStatusMsg(
+      `已開始依序校正（共 ${queue.length} 格），請依指示戳 DARTSLIVE-200S 實靶！`,
+    )
+  }
+
+  const cancelHidLearning = () => {
+    setHidWizardQueue([])
+    setHidWizardIndex(0)
+    setHidLearningTarget(null)
+    setHidStatusMsg('已停止校正模式')
+  }
+
+  const skipHidWizardStep = () => {
+    if (hidWizardQueue.length === 0) return
+    const nextIdx = hidWizardIndex + 1
+    if (nextIdx < hidWizardQueue.length) {
+      setHidWizardIndex(nextIdx)
+      setHidLearningTarget(hidWizardQueue[nextIdx])
+    } else {
+      setHidWizardQueue([])
+      setHidWizardIndex(0)
+      setHidLearningTarget(null)
+      setHidStatusMsg('校正流程已結束')
+    }
+  }
+
+  const handleExportHidKeymap = () => {
+    const blob = new Blob([JSON.stringify(hidKeymap, null, 2)], {
+      type: 'application/json',
+    })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'dartslive-200s-keymap.json'
+    a.click()
+    URL.revokeObjectURL(url)
+    setHidStatusMsg(`已匯出 ${hidBoundCount} 筆 200S 按鍵對應表！`)
+  }
+
+  const handleImportHidKeymap = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      const text = await file.text()
+      const parsed = parseHid200sKeymapJson(text)
+      if (!parsed || Object.keys(parsed).length === 0) {
+        setHidStatusMsg('匯入失敗：檔案格式不正確或無有效按鍵對應')
+        return
+      }
+      saveHid200sKeymap(parsed)
+      setHidKeymap(parsed)
+      setHidStatusMsg(
+        `✓ 已匯入 ${Object.keys(parsed).length} 筆 200S 按鍵對應！`,
+      )
+    } catch {
+      setHidStatusMsg('匯入失敗：無法讀取 JSON 檔案')
+    }
+  }
+
+  const handleClearHidKeymap = () => {
+    saveHid200sKeymap({})
+    setHidKeymap({})
+    setHidLearningTarget(null)
+    setHidWizardQueue([])
+    setHidWizardIndex(0)
+    setHidStatusMsg('已清除所有 200S 按鍵綁定')
+  }
+
   const handleSimulateHit = (hit: DartHit) => {
+    // In 200S HID mode on the setup/calibration page, clicking a virtual board segment
+    // can arm single-segment calibration directly!
+    if (
+      selectedMode === 'hid200s' &&
+      activeView === 'board' &&
+      hidBoardClickBinds &&
+      hit.ring !== 'MISS'
+    ) {
+      setHidWizardQueue([])
+      setHidWizardIndex(0)
+      setHidLearningTarget({
+        type: 'HIT',
+        number: hit.number,
+        ring: hit.ring,
+      })
+      setHidStatusMsg(
+        `等待輸入：請現在戳一下 200S 實靶的「${hit.label}」來綁定！`,
+      )
+      return
+    }
     const rawHex =
       hit.code !== undefined
         ? formatBytesHex([0xa1, 0x03, hit.code, 0x00, 0x00])
@@ -1146,6 +1393,17 @@ export default function App() {
   }
 
   const handleSimulateChange = () => {
+    if (
+      selectedMode === 'hid200s' &&
+      activeView === 'board' &&
+      hidBoardClickBinds
+    ) {
+      setHidWizardQueue([])
+      setHidWizardIndex(0)
+      setHidLearningTarget({ type: 'CHANGE' })
+      setHidStatusMsg('等待輸入：請現在按一下 200S 實靶的「CHANGE 鍵」來綁定！')
+      return
+    }
     handleBoardEvent({
       type: 'CHANGE_BUTTON',
       rawHex: 'a1 03 54 00 00',
@@ -1158,12 +1416,21 @@ export default function App() {
     if (mode !== selectedMode) {
       bleClientRef.current?.disconnect()
       setSelectedMode(mode)
+      setHidLearningTarget(null)
+      setHidWizardQueue([])
       if (mode === 'mock') {
         setConnection({
           mode: 'mock',
           status: 'connected',
           deviceName: '虛擬靶盤模擬器',
           detail: '點擊靶盤任一分區即可模擬命中',
+        })
+      } else if (mode === 'hid200s') {
+        setConnection({
+          mode: 'hid200s',
+          status: 'connected',
+          deviceName: 'DARTSLIVE-200S (HID)',
+          detail: '已啟用藍牙鍵盤監聽（請先於系統藍牙配對 200S 並切換英文輸入法）',
         })
       } else {
         setConnection({
@@ -1191,7 +1458,9 @@ export default function App() {
           text:
             connection.mode === 'mock'
               ? '虛擬模擬模式'
-              : `已連線 ${connection.deviceName ?? 'DARTSLIVE'}`,
+              : connection.mode === 'hid200s'
+                ? `200S 鍵盤 (${hidBoundCount}格)`
+                : `已連線 ${connection.deviceName ?? 'DARTSLIVE'}`,
           cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
         }
       case 'connecting':
@@ -1210,7 +1479,7 @@ export default function App() {
           cls: 'bg-slate-800 text-slate-400 border-slate-700',
         }
     }
-  }, [connection])
+  }, [connection, hidBoundCount])
 
   const copyLogs = async () => {
     const text = logs.map((l) => `[${l.time}] ${l.message}`).join('\n')
@@ -1953,23 +2222,35 @@ export default function App() {
             {/* Connection Mode Card */}
             <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5">
               <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                <div className="inline-flex rounded-xl bg-slate-950 p-1 border border-slate-800 self-start">
+                <div className="inline-flex flex-wrap rounded-xl bg-slate-950 p-1 border border-slate-800 self-start gap-1">
                   <button
                     type="button"
                     onClick={() => switchMode('bluetooth')}
-                    className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
+                    className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition ${
                       selectedMode === 'bluetooth'
                         ? 'bg-cyan-500 text-slate-950 shadow'
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
                     <Bluetooth className="h-4 w-4" />
-                    藍牙直連 (Web BLE)
+                    Home 藍牙 (BLE)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchMode('hid200s')}
+                    className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition ${
+                      selectedMode === 'hid200s'
+                        ? 'bg-amber-400 text-slate-950 shadow'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <Keyboard className="h-4 w-4" />
+                    200S 鍵盤 (HID)
                   </button>
                   <button
                     type="button"
                     onClick={() => switchMode('mock')}
-                    className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition ${
+                    className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition ${
                       selectedMode === 'mock'
                         ? 'bg-cyan-500 text-slate-950 shadow'
                         : 'text-slate-400 hover:text-white'
@@ -2015,6 +2296,56 @@ export default function App() {
                         </>
                       )}
                     </>
+                  )}
+
+                  {selectedMode === 'hid200s' && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {hidLearningTarget ? (
+                        <>
+                          {hidWizardQueue.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={skipHidWizardStep}
+                              className="rounded-xl border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700 transition"
+                            >
+                              跳過此格
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={cancelHidLearning}
+                            className="rounded-xl border border-rose-500/50 bg-rose-500/20 px-3.5 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/30 transition"
+                          >
+                            停止校正
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => startHidWizard(false)}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs sm:text-sm font-black text-slate-950 hover:bg-amber-300 transition"
+                          >
+                            <Keyboard className="h-4 w-4" />
+                            依序校正 (63格)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHidWizardQueue([])
+                              setHidWizardIndex(0)
+                              setHidLearningTarget({ type: 'CHANGE' })
+                              setHidStatusMsg(
+                                '等待輸入：請現在按一下 200S 實靶的「CHANGE 鍵」！',
+                              )
+                            }}
+                            className="rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25 transition"
+                          >
+                            綁定 CHANGE 鍵
+                          </button>
+                        </>
+                      )}
+                    </div>
                   )}
 
                   {selectedMode === 'mock' && (
@@ -2120,9 +2451,146 @@ export default function App() {
                   </div>
                 )}
 
+              {selectedMode === 'hid200s' && (
+                <div className="mt-3 space-y-3 rounded-xl border border-amber-400/35 bg-slate-950/80 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-amber-200">
+                      DARTSLIVE-200S 藍牙鍵盤模式（iPad 原生 Safari / Chrome / 電腦皆可用）
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-mono font-bold text-emerald-300">
+                        已綁定 {hidBoundCount} 格
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleExportHidKeymap}
+                        disabled={hidBoundCount === 0}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-40 transition"
+                      >
+                        <Download className="h-3 w-3" />
+                        匯出對應表
+                      </button>
+                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-300 hover:bg-slate-800 transition">
+                        <Upload className="h-3 w-3" />
+                        匯入
+                        <input
+                          type="file"
+                          accept="application/json"
+                          className="hidden"
+                          onChange={(e) => {
+                            void handleImportHidKeymap(e.target.files?.[0])
+                            e.target.value = ''
+                          }}
+                        />
+                      </label>
+                      {hidBoundCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleClearHidKeymap}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-400 hover:text-rose-300 transition"
+                          title="清除全部 200S 按鍵綁定"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          重設
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    ① 先關閉官方 App，在系統「設定 → 藍牙」直接配對連上{' '}
+                    <strong className="text-slate-200">DARTSLIVE-200S</strong>
+                    （建議切為英文輸入法）。② 直接戳實靶測試下方訊號偵測框；看到鍵碼跳出後，即可點上方「依序校正」或直接點下方虛擬靶盤任一格→戳實靶完成綁定！
+                  </p>
+
+                  {/* Active Calibration Prompt */}
+                  {hidLearningTarget && (
+                    <div className="rounded-xl border-2 border-amber-400 bg-amber-500/20 px-4 py-3 flex flex-wrap items-center justify-between gap-2 animate-pulse">
+                      <div>
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-amber-200">
+                          {hidWizardQueue.length > 0
+                            ? `校正進度 ${hidWizardIndex + 1} / ${hidWizardQueue.length}`
+                            : '單格快速綁定中'}
+                        </div>
+                        <div className="text-lg sm:text-xl font-black text-white">
+                          請現在戳實靶：{describeHidTarget(hidLearningTarget)}
+                        </div>
+                      </div>
+                      <span className="rounded-lg bg-slate-950/80 px-2.5 py-1 text-xs font-mono text-amber-300">
+                        等待 200S 送出按鍵…
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Live HID Key Signal Detector Box */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="rounded-xl border border-slate-800 bg-slate-900/90 px-3.5 py-2.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        即時藍牙鍵盤訊號偵測（戳實靶即時顯示）
+                      </div>
+                      {hidLastCapture ? (
+                        <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-sm sm:text-base font-black text-cyan-300">
+                            {hidLastCapture.signature}
+                          </span>
+                          <span className="text-[11px] font-mono text-slate-400">
+                            key=&quot;{hidLastCapture.key}&quot;
+                          </span>
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                              hidLastCapture.mappedTarget
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-amber-500/20 text-amber-300'
+                            }`}
+                          >
+                            {hidLastCapture.mappedTarget
+                              ? `→ ${describeHidTarget(hidLastCapture.mappedTarget)}`
+                              : '尚未綁定'}
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="mt-1 text-xs text-slate-500">
+                          尚未收到按鍵訊號 — 請配對 200S 後直接戳一下靶面測試！
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-xl border border-slate-800 bg-slate-900/90 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          點擊下方虛擬靶盤動作
+                        </div>
+                        <div className="mt-0.5 text-xs text-slate-300">
+                          {hidBoardClickBinds
+                            ? '點任一格 → 立即進入該格綁定'
+                            : '點任一格 → 模擬投鏢測試'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setHidBoardClickBinds((v) => !v)}
+                        className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                          hidBoardClickBinds
+                            ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+                            : 'border-slate-700 bg-slate-800 text-slate-300'
+                        }`}
+                      >
+                        {hidBoardClickBinds ? '模式：單格綁定' : '模式：模擬投鏢'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {hidStatusMsg && (
+                    <div className="rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3 py-1.5 text-xs text-cyan-200">
+                      {hidStatusMsg}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {selectedMode === 'bluetooth' && (
                 <p className="mt-2 text-[11px] text-slate-500">
-                  支援機型：<strong className="text-slate-300">DARTSLIVE Home</strong>（BLE 低功耗藍牙，請勿先在系統藍牙配對佔用）；舊款 <strong className="text-slate-400">DARTSLIVE-200S</strong> 採用藍牙鍵盤（HID）協定，瀏覽器 Web Bluetooth 無法掃描。
+                  支援機型：<strong className="text-slate-300">DARTSLIVE Home</strong>（BLE 低功耗藍牙，請勿先在系統藍牙配對佔用）；舊款 <strong className="text-amber-300">DARTSLIVE-200S</strong> 請切換上方「200S 鍵盤 (HID)」模式！
                 </p>
               )}
             </section>
@@ -2193,7 +2661,7 @@ export default function App() {
                   roundDarts={roundDarts}
                   hitPulseKey={hitPulseKey}
                   fatBull={fatBull}
-                  testedSegmentKeys={testedSegmentKeys}
+                  testedSegmentKeys={boardHighlightedKeys}
                   onSimulateHit={handleSimulateHit}
                   onSimulateChange={handleSimulateChange}
                 />

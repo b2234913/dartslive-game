@@ -9,7 +9,7 @@ export type SegmentRing =
 
 export type Multiplier = 0 | 1 | 2 | 3
 
-export type ConnectionMode = 'bluetooth' | 'mock'
+export type ConnectionMode = 'bluetooth' | 'hid200s' | 'mock'
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
 
