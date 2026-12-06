@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   decodeSegmentCode,
   encodeSegmentCode,
+  isLikelyTargetBoardName,
   parseDartslivePacket,
 } from './dartsliveProtocol'
 import { getHitScore } from './types'
@@ -85,5 +86,14 @@ describe('DARTSLIVE Home BLE protocol parser', () => {
     const unknownHeader = parseDartslivePacket([0x01, 0x02])
     expect(unknownHeader.type).toBe('UNKNOWN_PACKET')
     expect(unknownHeader.rawHex).toBe('01 02')
+  })
+
+  it('filters likely DARTSLIVE target board names and rejects nameless/non-target beacons', () => {
+    expect(isLikelyTargetBoardName('DARTSLIVE HOME')).toBe(true)
+    expect(isLikelyTargetBoardName('DartsLive-001')).toBe(true)
+    expect(isLikelyTargetBoardName('DLH-A1B2')).toBe(true)
+    expect(isLikelyTargetBoardName('AirPods Pro')).toBe(false)
+    expect(isLikelyTargetBoardName('')).toBe(false)
+    expect(isLikelyTargetBoardName(null)).toBe(false)
   })
 })

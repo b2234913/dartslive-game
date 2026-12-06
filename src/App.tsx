@@ -38,9 +38,11 @@ import {
   type DartHit,
 } from './board/types'
 import {
+  isBluetoothGetDevicesSupported,
   isSecureContextForBluetooth,
   isWebBluetoothSupported,
   WebBluetoothBoardClient,
+  type RememberedBleDevice,
 } from './board/webBluetoothAdapter'
 import { AwardOverlay } from './components/AwardOverlay'
 import { DailyRecordsView } from './components/DailyRecordsView'
@@ -1076,6 +1078,25 @@ export default function App() {
   )
 
   const bleClientRef = useRef<WebBluetoothBoardClient | null>(null)
+  const [rememberedDevices, setRememberedDevices] = useState<
+    RememberedBleDevice[]
+  >([])
+  const [showNonTargetDevices, setShowNonTargetDevices] = useState(false)
+  const showNonTargetRef = useRef(showNonTargetDevices)
+  useEffect(() => {
+    showNonTargetRef.current = showNonTargetDevices
+  }, [showNonTargetDevices])
+
+  const refreshRememberedDevices = useCallback(
+    async (includeNonTarget = showNonTargetRef.current) => {
+      const ble = bleClientRef.current
+      if (!ble) return
+      const list = await ble.listRememberedDevices({ includeNonTarget })
+      setRememberedDevices(list)
+    },
+    [],
+  )
+
   const handleEventRef = useRef(handleBoardEvent)
   useEffect(() => {
     handleEventRef.current = handleBoardEvent
@@ -1084,12 +1105,24 @@ export default function App() {
   useEffect(() => {
     const ble = new WebBluetoothBoardClient({
       onEvent: (e) => handleEventRef.current(e),
-      onConnectionChange: setConnection,
+      onConnectionChange: (info) => {
+        setConnection(info)
+        if (info.status === 'connected' || info.status === 'disconnected') {
+          void ble
+            .listRememberedDevices({
+              includeNonTarget: showNonTargetRef.current,
+            })
+            .then(setRememberedDevices)
+        }
+      },
       onLog: appendLog,
     })
     bleClientRef.current = ble
 
     if (isWebBluetoothSupported() && isSecureContextForBluetooth()) {
+      void ble
+        .listRememberedDevices({ includeNonTarget: showNonTargetRef.current })
+        .then(setRememberedDevices)
       void ble.tryAutoReconnect()
     }
 
@@ -1192,7 +1225,16 @@ export default function App() {
 
   const triggerBluetoothScan = (scanAll = false) => {
     initSpeechVoices()
-    void bleClientRef.current?.connect({ scanAll })
+    void bleClientRef.current?.connect({ scanAll }).then(() => {
+      void refreshRememberedDevices()
+    })
+  }
+
+  const handleConnectRememberedDevice = (deviceId: string) => {
+    initSpeechVoices()
+    void bleClientRef.current?.connectToRememberedDevice(deviceId).then(() => {
+      void refreshRememberedDevices()
+    })
   }
 
   const toggleVoice = () => {
@@ -1965,9 +2007,10 @@ export default function App() {
                             type="button"
                             onClick={() => triggerBluetoothScan(true)}
                             disabled={connection.status === 'connecting'}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50 transition"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-700 disabled:opacity-50 transition"
+                            title="僅用於除錯：顯示周遭所有 BLE 藍牙訊號（包含未命名 MAC address）"
                           >
-                            顯示全部藍牙裝置
+                            進階：顯示全部裝置（含 MAC）
                           </button>
                         </>
                       )}
@@ -2006,9 +2049,80 @@ export default function App() {
                 </p>
               )}
 
+              {selectedMode === 'bluetooth' &&
+                isBluetoothGetDevicesSupported() &&
+                secureContext && (
+                  <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-200">
+                        已記憶的目標靶機（自動過濾非目標與無名 MAC 裝置）
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={showNonTargetDevices}
+                            onChange={(e) => {
+                              const next = e.target.checked
+                              setShowNonTargetDevices(next)
+                              void refreshRememberedDevices(next)
+                            }}
+                            className="accent-cyan-400 rounded"
+                          />
+                          顯示其他已授權具名裝置
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => void refreshRememberedDevices()}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-300 hover:bg-slate-800 transition"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                          重新整理
+                        </button>
+                      </div>
+                    </div>
+
+                    {rememberedDevices.length === 0 ? (
+                      <p className="text-[11px] text-slate-500">
+                        尚無已記憶的目標靶機。首次配對請點上方「掃描 DARTSLIVE Home」（已自動過濾只顯示 DARTSLIVE / 目標 UUID 裝置），連線成功後就會記憶在此，下次直接點選即可重連！
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        {rememberedDevices.map((dev) => (
+                          <button
+                            key={dev.id}
+                            type="button"
+                            disabled={connection.status === 'connecting'}
+                            onClick={() =>
+                              handleConnectRememberedDevice(dev.id)
+                            }
+                            className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${
+                              dev.connected
+                                ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
+                                : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-100 hover:bg-cyan-500/20'
+                            }`}
+                          >
+                            <span
+                              className={`h-2 w-2 rounded-full ${
+                                dev.connected
+                                  ? 'bg-emerald-400'
+                                  : 'bg-cyan-400'
+                              }`}
+                            />
+                            <span>{dev.name}</span>
+                            <span className="text-[10px] font-normal opacity-80">
+                              {dev.connected ? '連線中' : '點此連線'}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
               {selectedMode === 'bluetooth' && (
                 <p className="mt-2 text-[11px] text-slate-500">
-                  支援機型：<strong className="text-slate-300">DARTSLIVE Home</strong>（BLE 低功耗藍牙）；舊款 <strong className="text-slate-400">DARTSLIVE-200S</strong> 採用藍牙鍵盤（HID）協定，瀏覽器 Web Bluetooth 無法掃描。
+                  支援機型：<strong className="text-slate-300">DARTSLIVE Home</strong>（BLE 低功耗藍牙，請勿先在系統藍牙配對佔用）；舊款 <strong className="text-slate-400">DARTSLIVE-200S</strong> 採用藍牙鍵盤（HID）協定，瀏覽器 Web Bluetooth 無法掃描。
                 </p>
               )}
             </section>

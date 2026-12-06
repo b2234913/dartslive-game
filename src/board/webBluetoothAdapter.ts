@@ -1,9 +1,19 @@
 import {
+  DARTSLIVE_NAME_PREFIXES,
   DARTSLIVE_NOTIFY_CHARACTERISTIC_UUID,
+  DARTSLIVE_OPTIONAL_SERVICE_UUIDS,
   DARTSLIVE_SERVICE_UUIDS,
+  isLikelyTargetBoardName,
   parseDartslivePacket,
 } from './dartsliveProtocol'
 import type { BoardEvent, ConnectionInfo } from './types'
+
+export interface RememberedBleDevice {
+  id: string
+  name: string
+  isTargetBoard: boolean
+  connected: boolean
+}
 
 export interface WebBluetoothCallbacks {
   onEvent: (event: BoardEvent) => void
@@ -26,6 +36,12 @@ type BluetoothWithGetDevices = Bluetooth & {
 
 type DeviceWithWatchAdv = BluetoothDevice & {
   watchAdvertisements?: (options?: { signal?: AbortSignal }) => Promise<void>
+}
+
+export function isBluetoothGetDevicesSupported(): boolean {
+  if (!isWebBluetoothSupported()) return false
+  const bt = navigator.bluetooth as BluetoothWithGetDevices
+  return typeof bt.getDevices === 'function'
 }
 
 export class WebBluetoothBoardClient {
@@ -162,44 +178,79 @@ export class WebBluetoothBoardClient {
   }
 
   /**
-   * Attempts silent auto-reconnect to a previously granted DARTSLIVE Home board
-   * on page load using `navigator.bluetooth.getDevices()`.
-   * Returns true if reconnected, false if user tap is required.
+   * Lists BLE devices previously authorized for this site via `navigator.bluetooth.getDevices()`.
+   * By default filters out nameless / non-target devices so users only see real target dartboards.
    */
-  async tryAutoReconnect(): Promise<boolean> {
-    if (!isWebBluetoothSupported() || !isSecureContextForBluetooth()) {
+  async listRememberedDevices(
+    options: { includeNonTarget?: boolean } = {},
+  ): Promise<RememberedBleDevice[]> {
+    if (!isBluetoothGetDevicesSupported() || !isSecureContextForBluetooth()) {
+      return []
+    }
+    try {
+      const bt = navigator.bluetooth as BluetoothWithGetDevices
+      const devices = await (bt.getDevices?.() ?? Promise.resolve([]))
+      const mapped: RememberedBleDevice[] = devices
+        .map((d) => {
+          const cleanName = (d.name ?? '').trim()
+          const isTargetBoard = isLikelyTargetBoardName(cleanName)
+          return {
+            id: d.id,
+            name: cleanName,
+            isTargetBoard,
+            connected: Boolean(d.gatt?.connected),
+          }
+        })
+        // Never show nameless MAC-only beacons unless explicitly requested
+        .filter((d) =>
+          options.includeNonTarget
+            ? d.name.length > 0
+            : d.isTargetBoard,
+        )
+        .sort((a, b) => {
+          if (a.isTargetBoard !== b.isTargetBoard) {
+            return a.isTargetBoard ? -1 : 1
+          }
+          if (a.connected !== b.connected) {
+            return a.connected ? -1 : 1
+          }
+          return a.name.localeCompare(b.name)
+        })
+      return mapped
+    } catch {
+      return []
+    }
+  }
+
+  /**
+   * Connects directly to a specific previously authorized BLE device by its ID,
+   * with a 6-second advertisement wait fallback when the board is freshly powered on.
+   */
+  async connectToRememberedDevice(deviceId: string): Promise<boolean> {
+    if (!isBluetoothGetDevicesSupported() || !isSecureContextForBluetooth()) {
       return false
     }
 
-    const bt = navigator.bluetooth as BluetoothWithGetDevices
-    if (typeof bt.getDevices !== 'function') {
-      this.callbacks.onLog(
-        '[BLE] 此瀏覽器尚未開啟免點擊自動重連 (getDevices)，請點一下按鈕連線',
-      )
-      return false
-    }
+    this.disconnect()
 
     try {
-      const devices = await bt.getDevices()
-      const target =
-        devices.find((d) => (d.name || '').toUpperCase().includes('DARTSLIVE')) ??
-        devices[0]
-
+      const bt = navigator.bluetooth as BluetoothWithGetDevices
+      const devices = await (bt.getDevices?.() ?? Promise.resolve([]))
+      const target = devices.find((d) => d.id === deviceId)
       if (!target) {
-        this.callbacks.onLog('[BLE] 尚未有記憶的 DARTSLIVE 裝置，等待首次配對')
+        this.callbacks.onLog('[BLE] 找不到該記憶裝置，請重新掃描靶機')
         return false
       }
 
       const name = target.name || target.id
-      this.callbacks.onLog(`[BLE] 發現曾配對的裝置 ${name}，嘗試自動重連…`)
+      this.callbacks.onLog(`[BLE] 正在連接已記憶的裝置：${name}…`)
       this.callbacks.onConnectionChange({
         mode: 'bluetooth',
         status: 'connecting',
         deviceName: name,
-        detail: `正在自動重連 ${name}…`,
+        detail: `正在連接 ${name}…`,
       })
 
-      // Try direct GATT connect first; if board needs an advertisement packet first, wait briefly
       try {
         await this.connectToDevice(target)
         return true
@@ -238,13 +289,53 @@ export class WebBluetoothBoardClient {
         }
       }
 
-      this.callbacks.onLog('[BLE] 自動重連逾時，請確認靶機已開機並點擊按鈕連線')
+      this.callbacks.onLog(`[BLE] 連線 ${name} 逾時，請確認靶機已開機且未被官方 App 佔用`)
       this.callbacks.onConnectionChange({
         mode: 'bluetooth',
         status: 'disconnected',
-        detail: '自動重連未偵測到靶機，請點上方按鈕手動掃描連線',
+        detail: `無法連上 ${name}，請確認靶機電源已開啟`,
       })
       return false
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      this.callbacks.onLog(`[BLE] 連線記憶裝置失敗: ${message}`)
+      this.callbacks.onConnectionChange({
+        mode: 'bluetooth',
+        status: 'error',
+        error: message,
+      })
+      return false
+    }
+  }
+
+  /**
+   * Attempts silent auto-reconnect to a previously granted DARTSLIVE Home board
+   * on page load using `navigator.bluetooth.getDevices()`.
+   * Returns true if reconnected, false if user tap is required.
+   */
+  async tryAutoReconnect(): Promise<boolean> {
+    if (!isWebBluetoothSupported() || !isSecureContextForBluetooth()) {
+      return false
+    }
+
+    const bt = navigator.bluetooth as BluetoothWithGetDevices
+    if (typeof bt.getDevices !== 'function') {
+      this.callbacks.onLog(
+        '[BLE] 此瀏覽器尚未開啟免點擊自動重連 (getDevices)，請點一下按鈕連線',
+      )
+      return false
+    }
+
+    try {
+      const devices = await bt.getDevices()
+      const target = devices.find((d) => isLikelyTargetBoardName(d.name))
+
+      if (!target) {
+        this.callbacks.onLog('[BLE] 尚未有記憶的 DARTSLIVE 目標靶機，等待首次配對')
+        return false
+      }
+
+      return await this.connectToRememberedDevice(target.id)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       this.callbacks.onLog(`[BLE] 自動重連略過: ${message}`)
@@ -287,18 +378,18 @@ export class WebBluetoothBoardClient {
       const requestOptions: RequestDeviceOptions = options.scanAll
         ? {
             acceptAllDevices: true,
-            optionalServices: [...DARTSLIVE_SERVICE_UUIDS],
+            optionalServices: [...DARTSLIVE_OPTIONAL_SERVICE_UUIDS],
           }
         : {
             filters: [
-              { namePrefix: 'DARTSLIVE' },
-              { services: [DARTSLIVE_SERVICE_UUIDS[0]] },
+              ...DARTSLIVE_NAME_PREFIXES.map((namePrefix) => ({ namePrefix })),
+              ...DARTSLIVE_SERVICE_UUIDS.map((uuid) => ({ services: [uuid] })),
             ],
-            optionalServices: [...DARTSLIVE_SERVICE_UUIDS],
+            optionalServices: [...DARTSLIVE_OPTIONAL_SERVICE_UUIDS],
           }
 
       this.callbacks.onLog(
-        `[BLE] 啟動掃描 (${options.scanAll ? '顯示全部藍牙裝置' : '篩選 DARTSLIVE'})`,
+        `[BLE] 啟動掃描 (${options.scanAll ? '進階：全部藍牙裝置' : '精準篩選 DARTSLIVE 目標靶機'})`,
       )
       const device = await navigator.bluetooth.requestDevice(requestOptions)
       await this.connectToDevice(device)

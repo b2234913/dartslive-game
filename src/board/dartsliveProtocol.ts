@@ -8,6 +8,31 @@ export const DARTSLIVE_SERVICE_UUIDS = [
   '6e40fff0-b5a3-f393-e0a9-e50e24dcca9e',
 ] as const
 
+export const DARTSLIVE_OPTIONAL_SERVICE_UUIDS: readonly BluetoothServiceUUID[] = [
+  ...DARTSLIVE_SERVICE_UUIDS,
+  0xfff0,
+]
+
+/** Case-sensitive BLE advertising name prefixes for DARTSLIVE Home / compatible BLE boards. */
+export const DARTSLIVE_NAME_PREFIXES = [
+  'DARTSLIVE',
+  'DartsLive',
+  'DARTS',
+  'Darts',
+  'DLH',
+] as const
+
+export function isLikelyTargetBoardName(name?: string | null): boolean {
+  if (!name) return false
+  const upper = name.trim().toUpperCase()
+  if (!upper) return false
+  return (
+    upper.includes('DARTSLIVE') ||
+    upper.includes('DARTS') ||
+    upper.startsWith('DLH')
+  )
+}
+
 export const DARTSLIVE_NOTIFY_CHARACTERISTIC_UUID =
   '6e40fff6-b5a3-f393-e0a9-e50e24dcca9e'
 
