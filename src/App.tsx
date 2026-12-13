@@ -79,6 +79,11 @@ import {
   MatchIntroSplash,
   type IntroSplashPlayer,
 } from './components/MatchIntroSplash'
+import {
+  AuroraBackdrop,
+  ShinyText,
+  SpotlightCard,
+} from './components/ReactBitsUI'
 import { SoundSettingsModal } from './components/SoundSettingsModal'
 import { evaluateRoundAward, type DartAward } from './game/awards'
 import { getCheckoutSuggestion } from './game/checkout'
@@ -1754,8 +1759,10 @@ export default function App() {
     <div
       className={`${
         isInActiveGame ? 'h-dvh overflow-hidden' : 'min-h-screen'
-      } bg-slate-950 text-slate-100 flex flex-col`}
+      } relative bg-[#05060b] text-slate-100 flex flex-col selection:bg-cyan-400/30 selection:text-cyan-100`}
     >
+      {/* React Bits Animated Aurora + Radial Dot-Grid Backdrop (Lobby / Records / Board) */}
+      {!isInActiveGame && <AuroraBackdrop variant="lobby" fixed />}
       {/* Floating Arcade Award Banner */}
       <AwardOverlay
         award={activeAward?.award ?? null}
@@ -1800,14 +1807,14 @@ export default function App() {
       {/* PWA Install Guide & Android Tablet Diagnostics Modal */}
       {installGuideOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
           onClick={() => setInstallGuideOpen(false)}
         >
           <div
-            className="w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-3xl border border-slate-700 bg-slate-900 p-5 sm:p-6 shadow-2xl space-y-4"
+            className="rb-glass-panel w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-3xl border border-white/12 p-5 sm:p-6 shadow-[0_24px_80px_rgba(0,0,0,0.75)] space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2">
                 <Download className="h-5 w-5 text-emerald-400" />
                 <h3 className="text-base font-black text-white">
@@ -1974,22 +1981,32 @@ export default function App() {
 
       {/* Top Navbar (hidden during active gameplay for clean full-screen arcade cabinet look) */}
       {!isInActiveGame && (
-        <header className="shrink-0 sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
+        <header className="shrink-0 sticky top-0 z-30 border-b border-white/[0.08] bg-[#070912]/75 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.45)]">
           <div className="mx-auto max-w-7xl px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-3">
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
-              <Radio className="h-5 w-5 text-white" />
+            <div className="flex items-center gap-2.5">
+              <div className="relative h-9 w-9 rounded-xl bg-gradient-to-br from-cyan-400 via-sky-500 to-violet-600 flex items-center justify-center shadow-[0_0_22px_rgba(34,211,238,0.38)] ring-1 ring-white/20">
+                <Radio className="h-5 w-5 text-white drop-shadow" />
+              </div>
+              <div className="hidden md:flex flex-col leading-none">
+                <ShinyText className="text-sm font-black tracking-[0.14em] uppercase">
+                  DARTSLIVE
+                </ShinyText>
+                <span className="text-[10px] font-semibold tracking-[0.18em] text-slate-400 uppercase mt-0.5">
+                  HOME WEB
+                </span>
+              </div>
             </div>
 
             {/* Primary View Switcher */}
-            <nav className="inline-flex rounded-xl bg-slate-900 p-1 border border-slate-800">
+            <nav className="inline-flex rounded-xl bg-white/[0.04] p-1 border border-white/[0.08] backdrop-blur-md">
               <button
                 type="button"
                 onClick={() => setActiveView('games')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold transition-all ${
                   activeView === 'games'
-                    ? 'bg-cyan-500 text-slate-950 shadow'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-gradient-to-r from-cyan-400 to-sky-400 text-slate-950 shadow-[0_0_20px_rgba(34,211,238,0.35)]'
+                    : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
                 }`}
               >
                 <Trophy className="h-3.5 w-3.5" />
@@ -1998,10 +2015,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveView('records')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold transition-all ${
                   activeView === 'records'
-                    ? 'bg-cyan-500 text-slate-950 shadow'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-gradient-to-r from-cyan-400 to-sky-400 text-slate-950 shadow-[0_0_20px_rgba(34,211,238,0.35)]'
+                    : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
                 }`}
               >
                 <BarChart3 className="h-3.5 w-3.5" />
@@ -2010,10 +2027,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveView('board')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs sm:text-sm font-bold transition-all ${
                   activeView === 'board'
-                    ? 'bg-cyan-500 text-slate-950 shadow'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'bg-gradient-to-r from-cyan-400 to-sky-400 text-slate-950 shadow-[0_0_20px_rgba(34,211,238,0.35)]'
+                    : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
                 }`}
               >
                 <Bluetooth className="h-3.5 w-3.5" />
@@ -2168,8 +2185,8 @@ export default function App() {
       <main
         className={
           isInActiveGame
-            ? 'w-full flex-1 min-h-0 overflow-hidden flex flex-col'
-            : 'mx-auto w-full max-w-7xl flex-1 px-4 py-5 space-y-5'
+            ? 'w-full flex-1 min-h-0 overflow-hidden flex flex-col relative z-10'
+            : 'mx-auto w-full max-w-7xl flex-1 px-4 py-5 space-y-5 relative z-10'
         }
       >
         {/* Compact one-tap BLE connect banner if disconnected (hidden in full-screen game since header has one-tap BLE badge) */}
@@ -2182,10 +2199,10 @@ export default function App() {
               type="button"
               onClick={() => triggerBluetoothScan(false)}
               disabled={connection.status === 'connecting'}
-              className="w-full rounded-2xl border border-cyan-400/50 bg-gradient-to-r from-cyan-500/20 via-blue-500/20 to-cyan-500/20 px-4 py-3 text-left shadow-lg shadow-cyan-500/10 hover:from-cyan-500/30 hover:to-blue-500/30 active:scale-[0.99] disabled:opacity-60 transition flex items-center justify-between gap-4"
+              className="group relative overflow-hidden w-full rounded-2xl border border-cyan-400/35 bg-gradient-to-r from-cyan-500/15 via-sky-500/12 to-violet-500/15 backdrop-blur-xl px-4 py-3 text-left shadow-[0_8px_32px_rgba(6,182,212,0.14)] hover:border-cyan-300/60 hover:from-cyan-500/22 hover:to-violet-500/22 active:scale-[0.99] disabled:opacity-60 transition-all flex items-center justify-between gap-4"
             >
               <div className="flex items-center gap-3">
-                <div className="h-9 w-9 shrink-0 rounded-xl bg-cyan-500 text-slate-950 flex items-center justify-center shadow">
+                <div className="h-9 w-9 shrink-0 rounded-xl bg-gradient-to-br from-cyan-400 to-sky-500 text-slate-950 flex items-center justify-center shadow-[0_0_20px_rgba(34,211,238,0.45)]">
                   <Bluetooth className="h-5 w-5" />
                 </div>
                 <div>
@@ -2196,7 +2213,7 @@ export default function App() {
                   </div>
                 </div>
               </div>
-              <span className="shrink-0 rounded-xl bg-cyan-400 px-3 py-1.5 text-xs font-bold text-slate-950">
+              <span className="rb-cta-shimmer relative overflow-hidden shrink-0 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 px-3.5 py-1.5 text-xs font-extrabold text-slate-950 shadow-[0_0_18px_rgba(34,211,238,0.35)]">
                 {connection.status === 'connecting' ? '連線中…' : '立即連線'}
               </span>
             </button>
@@ -2326,16 +2343,26 @@ export default function App() {
         {activeView === 'board' && (
           <>
             {/* Connection Mode Card */}
-            <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 sm:p-5">
+            <SpotlightCard
+              spotlightColor={
+                selectedMode === 'hid200s'
+                  ? 'rgba(251, 191, 36, 0.16)'
+                  : 'rgba(34, 211, 238, 0.16)'
+              }
+              activeBeam={connection.status === 'connected'}
+              beamFrom="#22d3ee"
+              beamTo="#10b981"
+              className="rb-glass-panel rounded-3xl border border-white/[0.09] p-4 sm:p-5 shadow-[0_14px_45px_rgba(0,0,0,0.45)]"
+            >
               <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                <div className="inline-flex flex-wrap rounded-xl bg-slate-950 p-1 border border-slate-800 self-start gap-1">
+                <div className="inline-flex flex-wrap rounded-xl bg-black/40 p-1 border border-white/[0.08] self-start gap-1">
                   <button
                     type="button"
                     onClick={() => switchMode('bluetooth')}
-                    className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition ${
+                    className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition-all ${
                       selectedMode === 'bluetooth'
-                        ? 'bg-cyan-500 text-slate-950 shadow'
-                        : 'text-slate-400 hover:text-white'
+                        ? 'bg-gradient-to-r from-cyan-400 to-sky-400 text-slate-950 shadow-[0_0_18px_rgba(34,211,238,0.35)]'
+                        : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
                     }`}
                   >
                     <Bluetooth className="h-4 w-4" />
@@ -2344,10 +2371,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => switchMode('hid200s')}
-                    className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition ${
+                    className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition-all ${
                       selectedMode === 'hid200s'
-                        ? 'bg-amber-400 text-slate-950 shadow'
-                        : 'text-slate-400 hover:text-white'
+                        ? 'bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-[0_0_18px_rgba(251,191,36,0.35)]'
+                        : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
                     }`}
                   >
                     <Keyboard className="h-4 w-4" />
@@ -2356,10 +2383,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => switchMode('mock')}
-                    className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition ${
+                    className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition-all ${
                       selectedMode === 'mock'
-                        ? 'bg-cyan-500 text-slate-950 shadow'
-                        : 'text-slate-400 hover:text-white'
+                        ? 'bg-gradient-to-r from-cyan-400 to-sky-400 text-slate-950 shadow-[0_0_18px_rgba(34,211,238,0.35)]'
+                        : 'text-slate-400 hover:text-white hover:bg-white/[0.05]'
                     }`}
                   >
                     <Gamepad2 className="h-4 w-4" />
@@ -2725,11 +2752,14 @@ export default function App() {
                   支援機型：<strong className="text-slate-300">DARTSLIVE Home</strong>（BLE 低功耗藍牙，請勿先在系統藍牙配對佔用）；舊款 <strong className="text-amber-300">DARTSLIVE-200S</strong> 請切換上方「200S 鍵盤 (HID)」模式！
                 </p>
               )}
-            </section>
+            </SpotlightCard>
 
             {/* Free Practice Dartboard + Packet Inspector */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              <section className="lg:col-span-6 rounded-2xl border border-slate-800 bg-slate-900/60 p-4 sm:p-5">
+              <SpotlightCard
+                spotlightColor="rgba(34, 211, 238, 0.14)"
+                className="lg:col-span-6 rb-glass-panel rounded-3xl border border-white/[0.09] p-4 sm:p-5 shadow-[0_14px_45px_rgba(0,0,0,0.45)]"
+              >
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <h2 className="text-sm font-semibold text-slate-200">
@@ -2797,10 +2827,13 @@ export default function App() {
                   onSimulateHit={handleSimulateHit}
                   onSimulateChange={handleSimulateChange}
                 />
-              </section>
+              </SpotlightCard>
 
               <section className="lg:col-span-6 space-y-5">
-                <div className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 p-5">
+                <SpotlightCard
+                  spotlightColor="rgba(56, 189, 248, 0.18)"
+                  className="rb-glass-panel rounded-3xl border border-white/[0.09] p-5 shadow-[0_14px_45px_rgba(0,0,0,0.45)]"
+                >
                   <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
                     <span>最新感應事件</span>
                     <span className="font-mono">
@@ -2909,10 +2942,10 @@ export default function App() {
                       })}
                     </div>
                   </div>
-                </div>
+                </SpotlightCard>
 
                 {/* Diagnostic Log */}
-                <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+                <div className="rb-glass-panel rounded-3xl border border-white/[0.09] p-4 space-y-3 shadow-[0_12px_36px_rgba(0,0,0,0.4)]">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Activity className="h-4 w-4 text-cyan-400" />
@@ -2996,7 +3029,7 @@ export default function App() {
 
       {/* Non-Commercial Research Disclaimer Footer (hidden during full-screen gameplay) */}
       {!isInActiveGame && (
-        <footer className="shrink-0 border-t border-slate-800/70 bg-slate-950/90 px-4 py-3 text-center text-[11px] text-slate-500 leading-relaxed">
+        <footer className="relative z-10 shrink-0 border-t border-white/[0.07] bg-[#05060b]/80 backdrop-blur-md px-4 py-3 text-center text-[11px] text-slate-500 leading-relaxed">
           <div className="mx-auto max-w-5xl">
             <strong className="text-slate-400">免責聲明：</strong>
             本專案為個人技術研究與居家練鏢興趣作品，與 DARTSLIVE Co., Ltd.

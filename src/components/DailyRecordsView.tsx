@@ -32,6 +32,7 @@ import {
 import type { SoundPreset, SoundSlot } from '../utils/sound'
 import { PlayerAvatar } from './PlayerAvatar'
 import { RatingGauge } from './RatingGauge'
+import { ShinyText, SpotlightCard } from './ReactBitsUI'
 import { UserProfilePersonalizationCard } from './UserProfilePersonalizationCard'
 
 interface DailyRecordsViewProps {
@@ -325,7 +326,7 @@ export function DailyRecordsView({
   return (
     <div className="space-y-5">
       {/* User Profile Bar */}
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 sm:p-5 space-y-3.5">
+      <section className="rb-glass-panel rounded-3xl border border-white/[0.09] p-4 sm:p-5 space-y-3.5 shadow-[0_14px_45px_rgba(0,0,0,0.45)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <User className="h-4 w-4 text-cyan-400" />
@@ -541,21 +542,30 @@ export function DailyRecordsView({
         />
       )}
 
-      {/* DARTSLIVE Live Rating Hero Card (Modeled after official Dashboard) */}
-      <section className="rounded-2xl border border-slate-800 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 p-6 flex flex-col items-center text-center shadow-xl">
+      {/* DARTSLIVE Live Rating Hero Card (React Bits SpotlightCard + Rotating BorderBeam) */}
+      <SpotlightCard
+        activeBeam
+        beamFrom="#22d3ee"
+        beamTo="#a855f7"
+        spotlightColor="rgba(34, 211, 238, 0.18)"
+        className="rb-glass-panel rounded-3xl border border-white/12 p-6 shadow-[0_18px_55px_rgba(0,0,0,0.5)]"
+      >
+        <div className="flex flex-col items-center text-center">
         <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-3 mb-4">
-          <div className="text-xs font-bold tracking-widest uppercase text-slate-400">
-            {liveStats.userName} • LIVE DARTSLIVE RATING（近 30 局即時評分）
+          <div className="text-xs font-black tracking-[0.14em] uppercase">
+            <ShinyText>
+              {liveStats.userName} • LIVE DARTSLIVE RATING（近 30 局即時評分）
+            </ShinyText>
           </div>
 
           {/* 80% vs 100% Stats Mode Switcher */}
-          <div className="inline-flex rounded-xl bg-slate-950 p-1 border border-slate-800">
+          <div className="inline-flex rounded-xl bg-black/45 p-1 border border-white/[0.09]">
             <button
               type="button"
               onClick={() => onChangeRatingStatsMode('80')}
-              className={`rounded-lg px-3 py-1 text-xs font-black transition ${
+              className={`rounded-lg px-3 py-1 text-xs font-black transition-all ${
                 ratingStatsMode === '80'
-                  ? 'bg-cyan-500 text-slate-950 shadow'
+                  ? 'bg-gradient-to-r from-cyan-400 to-sky-400 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.35)]'
                   : 'text-slate-400 hover:text-white'
               }`}
               title="DARTSLIVE 官方 80% 統計：01 減至剩餘 20% 以內凍結、Cricket 達 80% 進度即凍結"
@@ -565,9 +575,9 @@ export function DailyRecordsView({
             <button
               type="button"
               onClick={() => onChangeRatingStatsMode('100')}
-              className={`rounded-lg px-3 py-1 text-xs font-black transition ${
+              className={`rounded-lg px-3 py-1 text-xs font-black transition-all ${
                 ratingStatsMode === '100'
-                  ? 'bg-amber-400 text-slate-950 shadow'
+                  ? 'bg-gradient-to-r from-amber-300 to-orange-400 text-slate-950 shadow-[0_0_16px_rgba(251,191,36,0.35)]'
                   : 'text-slate-400 hover:text-white'
               }`}
               title="100% 全程統計：包含結鏢與收尾回合的每一鏢皆計入 Rating"
@@ -631,13 +641,14 @@ export function DailyRecordsView({
             </div>
           </div>
         </div>
-      </section>
+        </div>
+      </SpotlightCard>
 
       {/* Monthly Rating Calendar + Selected Day Detail & Awards */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left: DARTSLIVE Monthly Rating Calendar */}
-        <section className="lg:col-span-6 rounded-2xl border border-slate-800 bg-slate-900/75 overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-800 bg-slate-950/70">
+        <section className="lg:col-span-6 rb-glass-panel rounded-3xl border border-white/[0.09] overflow-hidden shadow-[0_14px_45px_rgba(0,0,0,0.45)]">
+          <div className="flex items-center justify-between px-4 py-3.5 border-b border-white/[0.08] bg-black/35">
             <div className="flex items-center gap-2">
               <Calendar className="h-4 w-4 text-cyan-400" />
               <h3 className="text-base font-black text-white">
@@ -759,8 +770,8 @@ export function DailyRecordsView({
 
         {/* Right: Selected Day OR All-Time Career Data + DARTSLIVE Awards Table */}
         <section className="lg:col-span-6 space-y-4">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/75 overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 border-b border-slate-800 bg-slate-950/70">
+          <div className="rb-glass-panel rounded-3xl border border-white/[0.09] overflow-hidden shadow-[0_14px_45px_rgba(0,0,0,0.45)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 border-b border-white/[0.08] bg-black/35">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-base font-black text-white">
