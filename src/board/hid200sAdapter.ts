@@ -21,6 +21,13 @@ export interface Hid200sKeyCapture {
 
 const STORAGE_KEY = 'dartslive_200s_hid_keymap_v1'
 
+/** Minimum gap (ms) between consecutive calibration binds to block switch bounce. */
+export const HID_CALIBRATION_COOLDOWN_MS = 550
+/** Guard window (ms) blocking the exact same key from double-binding consecutive wizard targets when held too long. */
+export const HID_CALIBRATION_SAME_KEY_GUARD_MS = 1400
+/** Minimum gap (ms) before the exact same key can trigger a second hit during live gameplay. */
+export const HID_PLAY_SAME_KEY_DEBOUNCE_MS = 320
+
 const MODIFIER_KEYS = new Set([
   'Shift',
   'Control',
@@ -201,6 +208,43 @@ export function bindHidKey(
   }
   next[signature] = target
   return next
+}
+
+export function findBoundSignatureForTarget(
+  keymap: Hid200sKeymap,
+  target: Hid200sTarget,
+): string | null {
+  for (const [sig, existing] of Object.entries(keymap)) {
+    if (isSameHidTarget(existing, target)) {
+      return sig
+    }
+  }
+  return null
+}
+
+export function unbindHidTarget(
+  keymap: Hid200sKeymap,
+  target: Hid200sTarget,
+): Hid200sKeymap {
+  const next: Hid200sKeymap = {}
+  for (const [sig, existing] of Object.entries(keymap)) {
+    if (isSameHidTarget(existing, target)) continue
+    next[sig] = existing
+  }
+  return next
+}
+
+/**
+ * Returns only the targets from the calibration sequence that are NOT yet bound
+ * in `keymap`, allowing players to resume calibration without starting over.
+ */
+export function buildUnboundCalibrationSequence(
+  keymap: Hid200sKeymap,
+  includeInnerSingle = false,
+): Hid200sTarget[] {
+  return buildCalibrationSequence(includeInnerSingle).filter(
+    (target) => findBoundSignatureForTarget(keymap, target) === null,
+  )
 }
 
 export function parseHid200sKeymapJson(raw: string): Hid200sKeymap | null {

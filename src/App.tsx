@@ -35,12 +35,17 @@ import {
   bindHidKey,
   buildCalibrationSequence,
   buildHidKeySignature,
+  buildUnboundCalibrationSequence,
   describeHidTarget,
+  HID_CALIBRATION_COOLDOWN_MS,
+  HID_CALIBRATION_SAME_KEY_GUARD_MS,
+  HID_PLAY_SAME_KEY_DEBOUNCE_MS,
   hidTargetToBoardEvent,
   isEditableElement,
   loadHid200sKeymap,
   parseHid200sKeymapJson,
   saveHid200sKeymap,
+  unbindHidTarget,
   type Hid200sKeyCapture,
   type Hid200sKeymap,
   type Hid200sTarget,
@@ -68,6 +73,7 @@ import {
   GamePlayView,
   type TurnTransitionInfo,
 } from './components/GamePlayView'
+import { Hid200sKeymapEditor } from './components/Hid200sKeymapEditor'
 import { InteractiveDartboard } from './components/InteractiveDartboard'
 import {
   MatchIntroSplash,
@@ -1181,8 +1187,24 @@ export default function App() {
     hidWizardIndexRef.current = hidWizardIndex
   }, [hidWizardIndex])
 
+  // Anti-bounce & anti-long-press repeat guards (iPad Safari hardware keyboard often omits e.repeat)
+  const hidHeldKeysRef = useRef<Map<string, number>>(new Map())
+  const hidLastBindRef = useRef<{ signature: string; at: number } | null>(null)
+  const hidLastPlayKeyRef = useRef<{ signature: string; at: number } | null>(
+    null,
+  )
+
   useEffect(() => {
     if (selectedMode !== 'hid200s') return
+
+    const heldKeys = hidHeldKeysRef.current
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      const signature = buildHidKeySignature(e)
+      if (signature) {
+        heldKeys.delete(signature)
+      }
+    }
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return
@@ -1191,9 +1213,37 @@ export default function App() {
       const signature = buildHidKeySignature(e)
       if (!signature) return
 
+      const now = Date.now()
+      // Ignore repeated keydown while the exact same key is still physically held down
+      // (1800ms safety auto-release in case mobile Safari drops a keyup event)
+      const heldSince = heldKeys.get(signature)
+      if (heldSince !== undefined && now - heldSince < 1800) {
+        e.preventDefault()
+        return
+      }
+      heldKeys.set(signature, now)
+
       const learning = hidLearningTargetRef.current
       if (learning) {
         e.preventDefault()
+        const lastBind = hidLastBindRef.current
+        if (lastBind) {
+          const elapsed = now - lastBind.at
+          if (
+            lastBind.signature === signature &&
+            elapsed < HID_CALIBRATION_SAME_KEY_GUARD_MS
+          ) {
+            setHidStatusMsg(
+              `🛡️ 已自動過濾長按連發（${signature}），請放開後再輕戳「${describeHidTarget(learning)}」！`,
+            )
+            return
+          }
+          if (elapsed < HID_CALIBRATION_COOLDOWN_MS) {
+            return
+          }
+        }
+
+        hidLastBindRef.current = { signature, at: now }
         const nextMap = bindHidKey(hidKeymapRef.current, signature, learning)
         saveHid200sKeymap(nextMap)
         hidKeymapRef.current = nextMap
@@ -1202,7 +1252,7 @@ export default function App() {
           signature,
           key: e.key,
           code: e.code,
-          timestamp: Date.now(),
+          timestamp: now,
           mappedTarget: learning,
         })
         const targetLabel = describeHidTarget(learning)
@@ -1216,7 +1266,7 @@ export default function App() {
             setHidWizardIndex(nextIdx)
             setHidLearningTarget(queue[nextIdx])
             setHidStatusMsg(
-              `✓ 已綁定 ${targetLabel}（${signature}），請繼續戳下一個目標！`,
+              `✓ 已綁定 ${targetLabel}（${signature}），請繼續戳下一個目標！（若戳錯可按「← 上一步」）`,
             )
             if (soundEnabledRef.current) {
               playSlotSound('single')
@@ -1240,12 +1290,24 @@ export default function App() {
         return
       }
 
+      // Debounce identical switch bounce / long-press during live play
+      const lastPlay = hidLastPlayKeyRef.current
+      if (
+        lastPlay &&
+        lastPlay.signature === signature &&
+        now - lastPlay.at < HID_PLAY_SAME_KEY_DEBOUNCE_MS
+      ) {
+        e.preventDefault()
+        return
+      }
+      hidLastPlayKeyRef.current = { signature, at: now }
+
       const mapped = hidKeymapRef.current[signature] ?? null
       setHidLastCapture({
         signature,
         key: e.key,
         code: e.code,
-        timestamp: Date.now(),
+        timestamp: now,
         mappedTarget: mapped,
       })
 
@@ -1260,12 +1322,19 @@ export default function App() {
     }
 
     window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      heldKeys.clear()
     }
   }, [selectedMode, appendLog])
 
   const hidBoundCount = Object.keys(hidKeymap).length
+  const hidUnboundQuickCount = useMemo(
+    () => buildUnboundCalibrationSequence(hidKeymap, false).length,
+    [hidKeymap],
+  )
 
   const hidBoundSegmentKeys = useMemo(() => {
     const set = new Set<string>()
@@ -1286,13 +1355,22 @@ export default function App() {
     return merged
   }, [selectedMode, testedSegmentKeys, hidBoundSegmentKeys])
 
-  const startHidWizard = (includeInnerSingle = false) => {
-    const queue = buildCalibrationSequence(includeInnerSingle)
+  const startHidWizard = (includeInnerSingle = false, onlyUnbound = false) => {
+    const queue = onlyUnbound
+      ? buildUnboundCalibrationSequence(hidKeymap, includeInnerSingle)
+      : buildCalibrationSequence(includeInnerSingle)
+    if (queue.length === 0) {
+      setHidStatusMsg('✓ 全部 63 個常用靶位都已經綁定完成！如需修改單一格請直接於下方獨立編輯。')
+      return
+    }
+    hidLastBindRef.current = null
     setHidWizardQueue(queue)
     setHidWizardIndex(0)
     setHidLearningTarget(queue[0] ?? null)
     setHidStatusMsg(
-      `已開始依序校正（共 ${queue.length} 格），請依指示戳 DARTSLIVE-200S 實靶！`,
+      onlyUnbound
+        ? `已接續補綁未完成靶位（剩餘 ${queue.length} 格），請輕戳實靶！`
+        : `已開始依序校正（共 ${queue.length} 格），請輕戳實靶！`,
     )
   }
 
@@ -1300,7 +1378,18 @@ export default function App() {
     setHidWizardQueue([])
     setHidWizardIndex(0)
     setHidLearningTarget(null)
-    setHidStatusMsg('已停止校正模式')
+    setHidStatusMsg('已停止校正模式（已綁定的格子皆已自動儲存）')
+  }
+
+  const prevHidWizardStep = () => {
+    if (hidWizardQueue.length === 0 || hidWizardIndex <= 0) return
+    const prevIdx = hidWizardIndex - 1
+    hidLastBindRef.current = null
+    setHidWizardIndex(prevIdx)
+    setHidLearningTarget(hidWizardQueue[prevIdx])
+    setHidStatusMsg(
+      `↩ 已回到上一格：請重新戳實靶「${describeHidTarget(hidWizardQueue[prevIdx])}」！`,
+    )
   }
 
   const skipHidWizardStep = () => {
@@ -1315,6 +1404,23 @@ export default function App() {
       setHidLearningTarget(null)
       setHidStatusMsg('校正流程已結束')
     }
+  }
+
+  const handleArmSingleHidTarget = (target: Hid200sTarget) => {
+    hidLastBindRef.current = null
+    setHidWizardQueue([])
+    setHidWizardIndex(0)
+    setHidLearningTarget(target)
+    setHidStatusMsg(
+      `單格綁定中：請現在輕戳 200S 實靶的「${describeHidTarget(target)}」！`,
+    )
+  }
+
+  const handleUnbindHidTarget = (target: Hid200sTarget) => {
+    const nextMap = unbindHidTarget(hidKeymap, target)
+    saveHid200sKeymap(nextMap)
+    setHidKeymap(nextMap)
+    setHidStatusMsg(`已清除「${describeHidTarget(target)}」的按鍵綁定`)
   }
 
   const handleExportHidKeymap = () => {
@@ -2302,6 +2408,15 @@ export default function App() {
                     <div className="flex flex-wrap items-center gap-2">
                       {hidLearningTarget ? (
                         <>
+                          {hidWizardQueue.length > 0 && hidWizardIndex > 0 && (
+                            <button
+                              type="button"
+                              onClick={prevHidWizardStep}
+                              className="rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25 transition"
+                            >
+                              ← 上一步（重設前一格）
+                            </button>
+                          )}
                           {hidWizardQueue.length > 0 && (
                             <button
                               type="button"
@@ -2321,25 +2436,34 @@ export default function App() {
                         </>
                       ) : (
                         <>
+                          {hidBoundCount > 0 && hidUnboundQuickCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => startHidWizard(false, true)}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs sm:text-sm font-black text-slate-950 hover:bg-amber-300 transition"
+                            >
+                              <Keyboard className="h-4 w-4" />
+                              補綁未完成 (剩 {hidUnboundQuickCount} 格)
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => startHidWizard(false)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs sm:text-sm font-black text-slate-950 hover:bg-amber-300 transition"
+                            onClick={() => startHidWizard(false, false)}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-black transition ${
+                              hidBoundCount > 0 && hidUnboundQuickCount > 0
+                                ? 'border border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                                : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                            }`}
                           >
                             <Keyboard className="h-4 w-4" />
                             依序校正 (63格)
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              setHidWizardQueue([])
-                              setHidWizardIndex(0)
-                              setHidLearningTarget({ type: 'CHANGE' })
-                              setHidStatusMsg(
-                                '等待輸入：請現在按一下 200S 實靶的「CHANGE 鍵」！',
-                              )
-                            }}
-                            className="rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25 transition"
+                            onClick={() =>
+                              handleArmSingleHidTarget({ type: 'CHANGE' })
+                            }
+                            className="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700 transition"
                           >
                             綁定 CHANGE 鍵
                           </button>
@@ -2585,6 +2709,14 @@ export default function App() {
                       {hidStatusMsg}
                     </div>
                   )}
+
+                  {/* Per-Segment Independent Keymap Editor (edit or clear any single cell without restarting!) */}
+                  <Hid200sKeymapEditor
+                    keymap={hidKeymap}
+                    learningTarget={hidLearningTarget}
+                    onSelectTargetForBind={handleArmSingleHidTarget}
+                    onUnbindTarget={handleUnbindHidTarget}
+                  />
                 </div>
               )}
 

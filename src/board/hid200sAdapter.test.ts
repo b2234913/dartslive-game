@@ -3,8 +3,11 @@ import {
   bindHidKey,
   buildCalibrationSequence,
   buildHidKeySignature,
+  buildUnboundCalibrationSequence,
+  findBoundSignatureForTarget,
   hidTargetToBoardEvent,
   parseHid200sKeymapJson,
+  unbindHidTarget,
 } from './hid200sAdapter'
 
 describe('DARTSLIVE-200S Bluetooth HID adapter', () => {
@@ -74,5 +77,29 @@ describe('DARTSLIVE-200S Bluetooth HID adapter', () => {
       KeyZ: { type: 'HIT', number: 25, ring: 'INNER_BULL' },
     })
     expect(parseHid200sKeymapJson('not-json')).toBeNull()
+  })
+
+  it('supports independent single-target lookup, unbind, and unbound-only resume queue', () => {
+    const t20 = { type: 'HIT' as const, number: 20, ring: 'TRIPLE' as const }
+    const bull = { type: 'HIT' as const, number: 25, ring: 'INNER_BULL' as const }
+    const change = { type: 'CHANGE' as const }
+
+    let map = bindHidKey({}, 'KeyT', t20)
+    map = bindHidKey(map, 'KeyB', bull)
+    map = bindHidKey(map, 'Enter', change)
+
+    expect(findBoundSignatureForTarget(map, t20)).toBe('KeyT')
+    expect(findBoundSignatureForTarget(map, bull)).toBe('KeyB')
+    expect(findBoundSignatureForTarget(map, change)).toBe('Enter')
+
+    // Resume queue excludes the 3 already-bound targets -> 60 remaining out of 63
+    expect(buildUnboundCalibrationSequence(map, false)).toHaveLength(60)
+
+    // Unbinding T20 removes only T20 while preserving BULL and CHANGE
+    map = unbindHidTarget(map, t20)
+    expect(findBoundSignatureForTarget(map, t20)).toBeNull()
+    expect(findBoundSignatureForTarget(map, bull)).toBe('KeyB')
+    expect(findBoundSignatureForTarget(map, change)).toBe('Enter')
+    expect(buildUnboundCalibrationSequence(map, false)).toHaveLength(61)
   })
 })
