@@ -3,7 +3,7 @@
 @layer base {
   body {
     font-family: 'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, 'Noto Sans TC', 'Segoe UI', Roboto, sans-serif;
-    background-color: #05060b;
+    background-color: #050507;
     touch-action: manipulation;
   }
 
@@ -13,20 +13,20 @@
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
 
-  /* Sleek dark React Bits scrollbars */
+  /* Sleek carbon DARTSLIVE scrollbars */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
   ::-webkit-scrollbar-track {
-    background: rgba(15, 23, 42, 0.35);
+    background: #090a0e;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(148, 163, 184, 0.25);
-    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 3px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(56, 189, 248, 0.45);
+    background: rgba(239, 68, 68, 0.65);
   }
 }
 
@@ -512,10 +512,226 @@
 
 .dartslive-3d-score {
   text-shadow:
-    0 2px 0 rgba(226, 232, 240, 0.85),
-    0 6px 0 rgba(71, 85, 105, 0.78),
-    0 14px 32px rgba(0, 0, 0, 0.85),
-    0 0 42px rgba(56, 189, 248, 0.25);
+    0 2px 0 #e2e8f0,
+    0 6px 0 #475569,
+    0 12px 26px rgba(0, 0, 0, 0.92),
+    0 0 28px rgba(255, 255, 255, 0.14);
+}
+
+/* ==========================================================================
+   DARTSLIVE Home / DARTSLIVE3 Official Arcade Surfaces & LED / 3D VFX
+   ========================================================================== */
+
+/* Signature DARTSLIVE square-tile dark grid matrix (like video hq3 backdrop) */
+.dl-grid-bg {
+  background-color: #050507;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 46px 46px;
+}
+
+/* Subtle diagonal carbon stripes for active DARTSLIVE arcade cards */
+.dl-carbon-stripes {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.028) 0px,
+    rgba(255, 255, 255, 0.028) 2px,
+    transparent 2px,
+    transparent 8px
+  );
+}
+
+/* Official crisp dark metallic DARTSLIVE Home panel */
+.dl-panel {
+  background: linear-gradient(180deg, #121319 0%, #0b0c10 100%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 14px 36px rgba(0, 0, 0, 0.65);
+}
+
+/* Sharp angled arcade ribbon cut */
+.dl-ribbon-cut {
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+
+/* LED Dartboard Hit Pulse & Wedge Glow Ripple */
+@keyframes dl-led-flash {
+  0% {
+    opacity: 1;
+    filter: brightness(1.75);
+  }
+  45% {
+    opacity: 0.96;
+    filter: brightness(1.25);
+  }
+  100% {
+    opacity: 0.85;
+    filter: brightness(1);
+  }
+}
+
+@keyframes dl-led-ripple {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0.42;
+  }
+}
+
+.dl-led-hit {
+  animation: dl-led-flash 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.dl-led-neighbor {
+  animation: dl-led-ripple 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* DARTSLIVE3 3D Red & White Cube Tunnel Award Animation (video hq1) */
+@keyframes dl-tunnel-zoom {
+  0% {
+    transform: translateZ(-220px) scale(0.72);
+    opacity: 0;
+  }
+  16% {
+    opacity: 1;
+  }
+  82% {
+    transform: translateZ(110px) scale(1.18);
+    opacity: 1;
+  }
+  100% {
+    transform: translateZ(180px) scale(1.3);
+    opacity: 0;
+  }
+}
+
+@keyframes dl-tunnel-core-spin {
+  0% {
+    transform: translate(-50%, -50%) scale(0.4) rotate(0deg);
+    opacity: 0;
+  }
+  22% {
+    transform: translate(-50%, -50%) scale(1.05) rotate(8deg);
+    opacity: 1;
+  }
+  80% {
+    transform: translate(-50%, -50%) scale(1.25) rotate(14deg);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.45) rotate(18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes dl-award-slam {
+  0% {
+    transform: scale(1.65) skewX(-8deg);
+    opacity: 0;
+    filter: blur(8px);
+  }
+  18% {
+    transform: scale(0.97) skewX(-8deg);
+    opacity: 1;
+    filter: blur(0px);
+  }
+  26% {
+    transform: scale(1.02) skewX(-8deg);
+    opacity: 1;
+  }
+  84% {
+    transform: scale(1) skewX(-8deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.94) skewX(-8deg);
+    opacity: 0;
+  }
+}
+
+@keyframes dl-neon-slice-burst {
+  0% {
+    transform: scale(0.84) rotate(-8deg);
+    opacity: 0;
+  }
+  16% {
+    transform: scale(1.03) rotate(-4deg);
+    opacity: 1;
+  }
+  82% {
+    transform: scale(1.06) rotate(-2deg);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.14) rotate(0deg);
+    opacity: 0;
+  }
+}
+
+@keyframes dl-award-fade {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  84% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.dl-tunnel-stage {
+  perspective: 620px;
+  perspective-origin: 50% 50%;
+}
+
+.dl-tunnel-world {
+  transform-style: preserve-3d;
+  animation: dl-tunnel-zoom 2500ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.dl-tunnel-core {
+  animation: dl-tunnel-core-spin 2500ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.dl-award-slam {
+  animation: dl-award-slam 2500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.dl-neon-slice-burst {
+  animation: dl-neon-slice-burst 2500ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.dl-award-fade {
+  animation: dl-award-fade 2500ms ease-out forwards;
+}
+
+/* Red/White geometric corridor wall tile pattern */
+.dl-tunnel-wall-red {
+  background-color: #f1f5f9;
+  background-image:
+    linear-gradient(90deg, rgba(220, 38, 38, 0.92) 0 12%, transparent 12% 28%, rgba(203, 213, 225, 0.7) 28% 36%, transparent 36% 62%, rgba(220, 38, 38, 0.92) 62% 76%, transparent 76% 100%),
+    linear-gradient(0deg, rgba(15, 23, 42, 0.22) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.22) 1px, transparent 1px);
+  background-size: 100% 100%, 42px 42px, 42px 42px;
+}
+
+.dl-tunnel-wall-gold {
+  background-color: #fefce8;
+  background-image:
+    linear-gradient(90deg, rgba(234, 179, 8, 0.94) 0 14%, transparent 14% 30%, rgba(239, 68, 68, 0.85) 30% 42%, transparent 42% 66%, rgba(234, 179, 8, 0.94) 66% 80%, transparent 80% 100%),
+    linear-gradient(0deg, rgba(15, 23, 42, 0.2) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.2) 1px, transparent 1px);
+  background-size: 100% 100%, 42px 42px, 42px 42px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -524,7 +740,10 @@
   .rb-aurora-orb-c,
   .rb-border-beam,
   .rb-shiny-text,
-  .rb-cta-shimmer::after {
+  .rb-cta-shimmer::after,
+  .dl-tunnel-world,
+  .dl-tunnel-core,
+  .dl-neon-slice-burst {
     animation: none;
   }
 }

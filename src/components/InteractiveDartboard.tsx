@@ -27,6 +27,8 @@ interface InteractiveDartboardProps {
   compactTarget?: boolean
   /** Highlight border emphasis for the primary/next dart in a checkout sequence */
   primaryTarget?: boolean
+  /** Enable DARTSLIVE3 / Vdarts-style backlit LED segment glow & perforation texture */
+  ledMode?: boolean
 }
 
 const CX = 250
@@ -144,47 +146,47 @@ function getImpactStyle(hit: DartHit): ImpactStyle {
   switch (hit.ring) {
     case 'INNER_BULL':
       return {
-        primary: '#fb7185',
-        secondary: '#fbbf24',
+        primary: '#ff2a5f',
+        secondary: '#fde047',
         ringCount: 3,
-        sparkCount: 12,
-        sparkDist: 56,
+        sparkCount: 14,
+        sparkDist: 62,
         shake: true,
       }
     case 'OUTER_BULL':
       return {
-        primary: '#fbbf24',
-        secondary: '#38bdf8',
-        ringCount: 2,
-        sparkCount: 10,
-        sparkDist: 46,
+        primary: '#ef4444',
+        secondary: '#fef08a',
+        ringCount: 3,
+        sparkCount: 12,
+        sparkDist: 52,
         shake: true,
       }
     case 'TRIPLE':
       return {
-        primary: '#22d3ee',
-        secondary: '#facc15',
+        primary: '#facc15',
+        secondary: '#ffffff',
         ringCount: 3,
-        sparkCount: 10,
-        sparkDist: 44,
+        sparkCount: 12,
+        sparkDist: 48,
         shake: true,
       }
     case 'DOUBLE':
       return {
-        primary: '#34d399',
-        secondary: '#22d3ee',
+        primary: '#3b82f6',
+        secondary: '#93c5fd',
         ringCount: 2,
-        sparkCount: 6,
-        sparkDist: 34,
+        sparkCount: 8,
+        sparkDist: 38,
         shake: false,
       }
     default:
       return {
-        primary: '#38bdf8',
-        secondary: '#e0f2fe',
-        ringCount: 1,
-        sparkCount: 0,
-        sparkDist: 0,
+        primary: '#60a5fa',
+        secondary: '#ffffff',
+        ringCount: 2,
+        sparkCount: 6,
+        sparkDist: 28,
         shake: false,
       }
   }
@@ -203,11 +205,16 @@ export function InteractiveDartboard({
   focusHit = null,
   compactTarget = false,
   primaryTarget = false,
+  ledMode,
 }: InteractiveDartboardProps) {
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null)
   const rawFilterId = useId().replace(/:/g, '')
   const glowFilterId = `hit-glow-${rawFilterId}`
+  const ledSoftGlowId = `led-soft-${rawFilterId}`
   const pinShadowId = `pin-shadow-${rawFilterId}`
+  const perfPatternId = `perf-dots-${rawFilterId}`
+  const barrelGradId = `barrel-grad-${rawFilterId}`
+  const isLedActive = ledMode ?? !compactTarget
 
   const handleSegmentClick = (number: number, ring: SegmentRing) => {
     if (!interactive) return
@@ -304,9 +311,94 @@ export function InteractiveDartboard({
     return `${minX.toFixed(1)} ${minY.toFixed(1)} ${zoomSize} ${zoomSize}`
   })()
 
-  const highlightColor = compactTarget ? '#fbbf24' : '#22d3ee'
+  const highlightColor = compactTarget ? '#fbbf24' : '#fef08a'
   const glowUrl = `url(#${glowFilterId})`
+  const ledSoftGlowUrl = `url(#${ledSoftGlowId})`
   const pinShadowUrl = `url(#${pinShadowId})`
+  const perfPatternUrl = `url(#${perfPatternId})`
+  const barrelGradUrl = `url(#${barrelGradId})`
+
+  const activeWedgeIndex =
+    activeHit && activeHit.ring !== 'MISS' && activeHit.number !== 25
+      ? BOARD_NUMBERS_CLOCKWISE.indexOf(
+          activeHit.number as (typeof BOARD_NUMBERS_CLOCKWISE)[number],
+        )
+      : -1
+  const isBullHit =
+    activeHit !== null &&
+    (activeHit.ring === 'INNER_BULL' || activeHit.ring === 'OUTER_BULL')
+
+  /** Compute Vdarts / DARTSLIVE3 backlit LED glow fill & opacity for each segment */
+  const getLedOverlay = (
+    wedgeIdx: number,
+    ring: SegmentRing,
+    isHitSeg: boolean,
+  ): { color: string; opacity: number; cls: string } | null => {
+    if (!isLedActive || !activeHit || activeHit.ring === 'MISS') return null
+
+    if (isHitSeg) {
+      const hitColor =
+        activeHit.ring === 'TRIPLE'
+          ? '#fde047'
+          : activeHit.ring === 'DOUBLE'
+            ? '#60a5fa'
+            : '#ffffff'
+      return { color: hitColor, opacity: 0.96, cls: 'dl-led-hit' }
+    }
+
+    if (isBullHit) {
+      if (ring === 'INNER_SINGLE') {
+        return {
+          color: wedgeIdx % 2 === 0 ? '#f43f5e' : '#3b82f6',
+          opacity: 0.56,
+          cls: 'dl-led-neighbor',
+        }
+      }
+      if (ring === 'TRIPLE') {
+        return {
+          color: wedgeIdx % 2 === 0 ? '#fb7185' : '#60a5fa',
+          opacity: 0.72,
+          cls: 'dl-led-neighbor',
+        }
+      }
+      if (ring === 'OUTER_SINGLE') {
+        return {
+          color: wedgeIdx % 2 === 0 ? '#ec4899' : '#6366f1',
+          opacity: 0.32,
+          cls: 'dl-led-neighbor',
+        }
+      }
+      return null
+    }
+
+    if (activeWedgeIndex < 0) return null
+    const rawDiff = Math.abs(wedgeIdx - activeWedgeIndex)
+    const dist = Math.min(rawDiff, 20 - rawDiff)
+
+    // Same spoke lights up brightly from bull to outer ring (like video hq1/hq2/hq3!)
+    if (dist === 0) {
+      const spokeColor =
+        activeHit.ring === 'TRIPLE'
+          ? '#f43f5e'
+          : activeHit.ring === 'DOUBLE'
+            ? '#3b82f6'
+            : '#38bdf8'
+      return { color: spokeColor, opacity: 0.64, cls: 'dl-led-neighbor' }
+    }
+    // Immediate neighboring wedges catch vibrant pink/blue LED bleed
+    if (dist === 1) {
+      const neighborColor =
+        activeHit.ring === 'TRIPLE' || activeHit.ring === 'DOUBLE'
+          ? '#a855f7'
+          : '#3b82f6'
+      return { color: neighborColor, opacity: 0.34, cls: 'dl-led-neighbor' }
+    }
+    // Second ring subtle LED aura
+    if (dist === 2 && (activeHit.ring === 'TRIPLE' || activeHit.ring === 'DOUBLE')) {
+      return { color: '#6366f1', opacity: 0.18, cls: 'dl-led-neighbor' }
+    }
+    return null
+  }
 
   return (
     <div
@@ -339,34 +431,75 @@ export function InteractiveDartboard({
           aria-label="DARTSLIVE Home 互動式飛鏢靶盤"
         >
           <defs>
-            <filter id={glowFilterId} x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="4" result="blur" />
+            <filter id={glowFilterId} x="-35%" y="-35%" width="170%" height="170%">
+              <feGaussianBlur stdDeviation="5" result="blur" />
               <feMerge>
                 <feMergeNode in="blur" />
                 <feMergeNode in="SourceGraphic" />
               </feMerge>
             </filter>
-            <filter id={pinShadowId} x="-50%" y="-50%" width="200%" height="200%">
-              <feDropShadow dx="2" dy="4" stdDeviation="2.5" floodColor="#000" floodOpacity="0.65" />
+            <filter id={ledSoftGlowId} x="-25%" y="-25%" width="150%" height="150%">
+              <feGaussianBlur stdDeviation="2.6" result="softBlur" />
+              <feMerge>
+                <feMergeNode in="softBlur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
             </filter>
+            <filter id={pinShadowId} x="-60%" y="-60%" width="220%" height="220%">
+              <feDropShadow dx="3" dy="5" stdDeviation="2.8" floodColor="#000" floodOpacity="0.78" />
+            </filter>
+            <pattern
+              id={perfPatternId}
+              width="4.5"
+              height="4.5"
+              patternUnits="userSpaceOnUse"
+            >
+              <circle cx="2.25" cy="2.25" r="0.85" fill="#000000" fillOpacity="0.34" />
+            </pattern>
+            <linearGradient id={barrelGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#f8fafc" />
+              <stop offset="45%" stopColor="#94a3b8" />
+              <stop offset="100%" stopColor="#334155" />
+            </linearGradient>
           </defs>
 
-          {/* Outer cabinet ring */}
+          {/* Outer DARTSLIVE / Vdarts matte-black cabinet ring */}
           <circle
             cx={CX}
             cy={CY}
             r={R_BOARD_OUTER}
-            fill="#0b1120"
-            stroke="#1e293b"
-            strokeWidth="4"
+            fill="#0a0b0f"
+            stroke="#1f2330"
+            strokeWidth="5"
           />
+          {/* Subtle LED rim ambient ring when a dart hits */}
+          {isLedActive && activeHit && activeHit.ring !== 'MISS' && (
+            <circle
+              key={`rim-led-${hitPulseKey}`}
+              cx={CX}
+              cy={CY}
+              r={R_DOUBLE_OUTER + 5}
+              fill="none"
+              stroke={
+                isBullHit
+                  ? '#f43f5e'
+                  : activeHit.ring === 'TRIPLE'
+                    ? '#fde047'
+                    : '#3b82f6'
+              }
+              strokeWidth="3.5"
+              strokeOpacity="0.55"
+              filter={ledSoftGlowUrl}
+              className="dl-led-neighbor pointer-events-none"
+            />
+          )}
           <circle
             cx={CX}
             cy={CY}
             r={R_DOUBLE_OUTER + 3}
-            fill="#020617"
-            stroke="#334155"
-            strokeWidth="1.5"
+            fill="#040507"
+            stroke="#272b36"
+            strokeWidth="1.8"
           />
 
           {/* 20 numbered wedges */}
@@ -376,7 +509,7 @@ export function InteractiveDartboard({
             const endAngle = centerAngle + 9
             const isEven = idx % 2 === 0
 
-            const singleFill = isEven ? '#111827' : '#e2e8f0'
+            const singleFill = isEven ? '#111318' : '#e5e7eb'
             const accentFill = isEven ? '#dc2626' : '#2563eb'
 
             const rings: Array<{
@@ -423,32 +556,68 @@ export function InteractiveDartboard({
                 {rings.map(({ ring, rInner, rOuter, baseFill, label }) => {
                   const active = isHighlighted(num, ring)
                   const tested = testedSegmentKeys.has(getSegmentKey(num, ring))
-                  const fill = active ? highlightColor : baseFill
+                  const led = getLedOverlay(idx, ring, active)
+                  const sectorPath = describeAnnularSector(
+                    CX,
+                    CY,
+                    rInner,
+                    rOuter,
+                    startAngle,
+                    endAngle,
+                  )
+                  const fill =
+                    active && compactTarget
+                      ? highlightColor
+                      : baseFill
 
                   return (
-                    <path
-                      key={ring}
-                      d={describeAnnularSector(
-                        CX,
-                        CY,
-                        rInner,
-                        rOuter,
-                        startAngle,
-                        endAngle,
+                    <g key={ring}>
+                      <path
+                        d={sectorPath}
+                        fill={fill}
+                        stroke={
+                          active
+                            ? '#ffffff'
+                            : tested
+                              ? '#10b981'
+                              : '#08090c'
+                        }
+                        strokeWidth={active ? 2.6 : tested ? 1.5 : 1.3}
+                        filter={active && compactTarget ? glowUrl : undefined}
+                        className={
+                          interactive
+                            ? 'cursor-pointer transition-opacity hover:opacity-80'
+                            : ''
+                        }
+                        onClick={() => handleSegmentClick(num, ring)}
+                        onMouseEnter={() => setHoveredLabel(label)}
+                        onMouseLeave={() => setHoveredLabel(null)}
+                      />
+
+                      {/* Backlit LED segment glow overlay */}
+                      {led && (
+                        <path
+                          key={`led-${num}-${ring}-${hitPulseKey}`}
+                          d={sectorPath}
+                          fill={led.color}
+                          fillOpacity={led.opacity}
+                          stroke={active ? '#ffffff' : led.color}
+                          strokeWidth={active ? 2.2 : 0.8}
+                          strokeOpacity={active ? 0.95 : 0.6}
+                          filter={active ? glowUrl : ledSoftGlowUrl}
+                          className={`pointer-events-none ${led.cls}`}
+                        />
                       )}
-                      fill={fill}
-                      stroke={active ? '#ffffff' : tested ? '#10b981' : '#334155'}
-                      strokeWidth={active ? 2.6 : tested ? 1.4 : 0.9}
-                      filter={active ? glowUrl : undefined}
-                      className={
-                        interactive
-                          ? 'cursor-pointer transition-opacity hover:opacity-80'
-                          : ''
-                      }
-                      onClick={() => handleSegmentClick(num, ring)}
-                      onMouseEnter={() => setHoveredLabel(label)}
-                      onMouseLeave={() => setHoveredLabel(null)}
-                    />
+
+                      {/* Soft-tip perforation texture */}
+                      {isLedActive && (
+                        <path
+                          d={sectorPath}
+                          fill={perfPatternUrl}
+                          className="pointer-events-none"
+                        />
+                      )}
+                    </g>
                   )
                 })}
 
@@ -457,9 +626,20 @@ export function InteractiveDartboard({
                   y={numPos.y}
                   textAnchor="middle"
                   dominantBaseline="central"
-                  fill={activeHit?.number === num ? highlightColor : '#cbd5e1'}
-                  fontSize={compactTarget ? '20' : '16'}
+                  fill={
+                    activeHit?.number === num
+                      ? compactTarget
+                        ? highlightColor
+                        : '#ffffff'
+                      : '#d1d5db'
+                  }
+                  fontSize={compactTarget ? '20' : '17'}
                   fontWeight="900"
+                  filter={
+                    activeHit?.number === num && isLedActive
+                      ? ledSoftGlowUrl
+                      : undefined
+                  }
                   className="pointer-events-none select-none"
                 >
                   {num}
@@ -661,68 +841,158 @@ export function InteractiveDartboard({
             </g>
           )}
 
-          {/* === STUCK DART PINS FOR CURRENT ROUND === */}
+          {/* === REALISTIC 3D STUCK DARTS FOR CURRENT ROUND (DARTSLIVE Home style) === */}
           <g className="pointer-events-none">
             {pinnedDarts.map((pin) => {
-              const pinColor =
+              const flightPrimary =
                 pin.slotIndex === 0
-                  ? '#38bdf8'
+                  ? '#e11d48'
                   : pin.slotIndex === 1
-                    ? '#34d399'
-                    : '#f472b6'
+                    ? '#2563eb'
+                    : '#f59e0b'
+              const flightLight =
+                pin.slotIndex === 0
+                  ? '#fb7185'
+                  : pin.slotIndex === 1
+                    ? '#60a5fa'
+                    : '#fde047'
 
               return (
                 <g
                   key={`pin-${pin.slotIndex}-${pin.isLatest ? hitPulseKey : 'held'}`}
                   transform={`translate(${pin.x.toFixed(1)}, ${pin.y.toFixed(1)})`}
                 >
+                  {/* Soft cast shadow on the dartboard surface */}
+                  <line
+                    x1="0"
+                    y1="1"
+                    x2="22"
+                    y2="12"
+                    stroke="#000000"
+                    strokeOpacity="0.58"
+                    strokeWidth="4.5"
+                    strokeLinecap="round"
+                  />
+
+                  {/* White-hot impact flash starburst under latest dart (like video maxresdefault!) */}
+                  {pin.isLatest && hitPulseKey > 0 && (
+                    <g>
+                      <circle
+                        cx="0"
+                        cy="0"
+                        r="11"
+                        fill="#ffffff"
+                        fillOpacity="0.9"
+                        filter={glowUrl}
+                        className="animate-hit-pulse"
+                      />
+                      <circle
+                        cx="0"
+                        cy="0"
+                        r="5.5"
+                        fill="#ffffff"
+                      />
+                    </g>
+                  )}
+
                   <g
                     className={pin.isLatest ? 'animate-dart-fly' : ''}
                     filter={pinShadowUrl}
                   >
-                    {/* Glowing tip impact point */}
+                    {/* Soft-tip needle entry point */}
                     <circle
                       cx="0"
                       cy="0"
-                      r="4.2"
+                      r="3.2"
                       fill="#ffffff"
-                      stroke={pinColor}
-                      strokeWidth="2.2"
+                      stroke="#0f172a"
+                      strokeWidth="1.2"
                     />
-                    {/* Angled dart barrel */}
                     <line
                       x1="0"
                       y1="0"
-                      x2="13"
-                      y2="-19"
-                      stroke="#e2e8f0"
-                      strokeWidth="3.2"
+                      x2="4.2"
+                      y2="-6.5"
+                      stroke="#0f172a"
+                      strokeWidth="2.2"
                       strokeLinecap="round"
                     />
-                    {/* Colored flight fins */}
+
+                    {/* Metallic silver knurled dart barrel */}
+                    <line
+                      x1="4"
+                      y1="-6.2"
+                      x2="13.5"
+                      y2="-21"
+                      stroke={barrelGradUrl}
+                      strokeWidth="4.6"
+                      strokeLinecap="round"
+                    />
+                    {/* Barrel grip accent rings */}
+                    <line
+                      x1="7.2"
+                      y1="-11.2"
+                      x2="10.4"
+                      y2="-16.2"
+                      stroke="#1e293b"
+                      strokeWidth="4.7"
+                      strokeDasharray="1.4 1.6"
+                    />
+
+                    {/* Slim dark shaft */}
+                    <line
+                      x1="13.5"
+                      y1="-21"
+                      x2="21.5"
+                      y2="-33.5"
+                      stroke="#18181b"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                    />
+
+                    {/* 3D Cross-Wing DARTSLIVE Flight Fins */}
                     <polygon
-                      points="10,-15 22,-24 19,-32 12,-22"
-                      fill={pinColor}
-                      stroke="#0f172a"
-                      strokeWidth="1"
+                      points="17,-26.5 31,-35.5 27.5,-44 19.5,-34"
+                      fill={flightPrimary}
+                      stroke="#090a0e"
+                      strokeWidth="1.1"
+                      strokeLinejoin="round"
                     />
                     <polygon
-                      points="13,-19 26,-19 23,-28 15,-23"
-                      fill={pinColor}
-                      fillOpacity="0.85"
-                      stroke="#0f172a"
-                      strokeWidth="1"
+                      points="21,-32.5 35.5,-31 32,-40.5 23.5,-36.5"
+                      fill={flightLight}
+                      stroke="#090a0e"
+                      strokeWidth="1.1"
+                      strokeLinejoin="round"
                     />
-                    {/* Small dart number badge (1 / 2 / 3) */}
-                    <circle cx="19" cy="-25" r="6" fill="#090d16" stroke={pinColor} strokeWidth="1.4" />
+                    {/* Flight specular center rib */}
+                    <line
+                      x1="19"
+                      y1="-30"
+                      x2="31"
+                      y2="-39"
+                      stroke="#ffffff"
+                      strokeOpacity="0.65"
+                      strokeWidth="1.1"
+                    />
+
+                    {/* Subtle dart order badge (1 / 2 / 3) */}
+                    <circle
+                      cx="26.5"
+                      cy="-36.5"
+                      r="5.6"
+                      fill="#050507"
+                      stroke={flightLight}
+                      strokeWidth="1.4"
+                    />
                     <text
-                      x="19"
-                      y="-24.5"
+                      x="26.5"
+                      y="-36"
                       textAnchor="middle"
                       dominantBaseline="central"
                       fill="#ffffff"
-                      fontSize="8.5"
-                      fontWeight="800"
+                      fontSize="8"
+                      fontWeight="900"
                     >
                       {pin.slotIndex + 1}
                     </text>

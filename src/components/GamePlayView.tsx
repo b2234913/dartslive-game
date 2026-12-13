@@ -65,12 +65,7 @@ import { DeciderLegCard } from './DeciderLegCard'
 import { InteractiveDartboard } from './InteractiveDartboard'
 import { PartyCabinetStage } from './PartyCabinetStage'
 import { PlayerAvatar } from './PlayerAvatar'
-import {
-  AnimatedCounter,
-  AuroraBackdrop,
-  ShinyText,
-  SpotlightCard,
-} from './ReactBitsUI'
+import { AnimatedCounter } from './ReactBitsUI'
 
 export interface GameSystemControls {
   connectionLabel: string
@@ -316,14 +311,14 @@ function DartSlotsColumn({
       onPointerCancel={cancelHold}
       onContextMenu={(e) => e.preventDefault()}
       title={canUndo ? '長按此區塊觸發 Undo 悔鏢' : '尚無可悔鏢紀錄'}
-      className={`relative select-none touch-none rounded-2xl border backdrop-blur-md p-1.5 transition w-full sm:w-40 md:w-44 shrink-0 ${
+      className={`relative select-none touch-none rounded-xl border p-1.5 transition w-full sm:w-40 md:w-44 shrink-0 ${
         holdProgress > 0
           ? 'border-amber-400 bg-amber-500/15 shadow-lg shadow-amber-500/20'
           : justUndid
             ? 'border-emerald-400 bg-emerald-500/15'
             : canUndo
-              ? 'border-white/15 bg-[#070914]/65 cursor-pointer hover:border-white/30'
-              : 'border-white/10 bg-[#070914]/50'
+              ? 'border-white/15 bg-[#0a0b10]/90 cursor-pointer hover:border-red-500/60'
+              : 'border-white/10 bg-[#0a0b10]/80'
       }`}
     >
       <div className="flex flex-row sm:flex-col gap-1.5">
@@ -433,7 +428,7 @@ function RoundHistoryRail({ leg }: { leg: ActiveLegState }) {
   })()
 
   return (
-    <div className="rb-glass-panel pointer-events-auto hidden sm:flex flex-col w-[172px] md:w-[196px] flex-1 min-h-0 max-h-[62vh] rounded-2xl border border-white/12 overflow-hidden shadow-xl">
+    <div className="dl-panel pointer-events-auto hidden sm:flex flex-col w-[172px] md:w-[196px] flex-1 min-h-0 max-h-[62vh] rounded-xl overflow-hidden shadow-xl">
       <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-white/[0.04]">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className={`h-2 w-2 rounded-full shrink-0 ${theme.bar}`} />
@@ -618,14 +613,7 @@ function ZeroOneCabinetStage({ state }: { state: ZeroOneState }) {
 
       {/* Visual Zoomed Dartboard Segment Checkout Guide */}
       {checkout && (
-        <SpotlightCard
-          activeBeam
-          beamFrom="#fbbf24"
-          beamTo="#f97316"
-          spotlightColor="rgba(251, 191, 36, 0.22)"
-          className="rb-glass-panel mt-3 sm:mt-4 inline-flex rounded-3xl border border-amber-400/50 px-4 sm:px-6 py-2.5 sm:py-3.5 shadow-[0_0_42px_rgba(251,191,36,0.22)]"
-        >
-          <div className="flex flex-col items-center gap-2">
+        <div className="dl-panel mt-3 sm:mt-4 inline-flex flex-col items-center gap-2 rounded-2xl border-2 border-amber-400/80 px-4 sm:px-6 py-2.5 sm:py-3.5 shadow-[0_0_36px_rgba(251,191,36,0.24)]">
           <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-black tracking-widest text-amber-300 uppercase">
             <Sparkles className="h-4 w-4 text-amber-300 shrink-0" />
             <span>結鏢瞄準目標 (CHECKOUT)</span>
@@ -695,8 +683,7 @@ function ZeroOneCabinetStage({ state }: { state: ZeroOneState }) {
               )
             })}
           </div>
-          </div>
-        </SpotlightCard>
+        </div>
       )}
     </div>
   )
@@ -1087,7 +1074,7 @@ function CabinetBottomPlayerBar({
   const count = leg.players.length
 
   return (
-    <div className="relative z-10 shrink-0 bg-[#080a12]/90 backdrop-blur-xl border-t border-white/[0.1] px-3 sm:px-5 py-2.5 shadow-[0_-8px_32px_rgba(0,0,0,0.5)]">
+    <div className="relative z-10 shrink-0 bg-[#090a0e] border-t border-white/12 px-3 sm:px-5 py-2.5 shadow-[0_-10px_32px_rgba(0,0,0,0.7)]">
       <div
         className={`grid gap-3 ${
           count === 1
@@ -1346,33 +1333,22 @@ export function GamePlayView({
         </div>
       )}
 
-      {/* === PURE FULL-VIEWPORT DARTSLIVE CABINET STAGE === */}
+      {/* === PURE FULL-VIEWPORT DARTSLIVE HOME OFFICIAL CABINET STAGE === */}
       {leg && (
-        <section
-          className={`relative flex-1 min-h-0 overflow-hidden bg-[#05060b] bg-gradient-to-b ${stageBgClass} flex flex-col`}
-        >
-          {/* Mode-tinted React Bits Aurora Stage Glow */}
-          <AuroraBackdrop
-            variant={
-              leg.kind === '01'
-                ? '01'
-                : leg.kind === 'cricket'
-                  ? 'cricket'
-                  : leg.kind === 'party'
-                    ? 'party'
-                    : 'practice'
-            }
-            fixed={false}
-            subtle
+        <section className="relative flex-1 min-h-0 overflow-hidden dl-grid-bg flex flex-col">
+          {/* Crisp mode-colored radial corner glow over dark square tile matrix */}
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-0 z-0 bg-gradient-to-b ${stageBgClass}`}
           />
 
           {/* Full-Height Center Scoreboard Stage + Floating Left/Right Arcade HUD */}
           <div className="relative z-10 flex-1 min-h-0 flex flex-col">
-            {/* Top-Left Mode Ribbon + Round Details + Left-Side Per-Round History Rail */}
+            {/* Top-Left Official DARTSLIVE Angled Mode Ribbon + Round Counter + Left Round History */}
             <div className="pointer-events-none absolute left-3 sm:left-4 top-3 sm:top-4 bottom-3 z-10 flex flex-col items-start gap-2.5 max-w-[205px] sm:max-w-[235px]">
               <div className="inline-flex flex-col items-start shrink-0">
                 <div
-                  className={`px-5 py-1.5 text-2xl sm:text-4xl font-black tracking-tight shadow-lg ${ribbonStyle.bg}`}
+                  className={`dl-ribbon-cut pl-5 pr-8 py-1.5 text-2xl sm:text-4xl font-black italic tracking-tight shadow-lg ${ribbonStyle.bg}`}
                 >
                   {ribbonStyle.title}
                 </div>
@@ -1542,14 +1518,29 @@ export function GamePlayView({
               </div>
             )}
 
-            {/* === 1.1-SECOND ZOOMED DART HIT FOCUS OVERLAY === */}
+            {/* === 1.1-SECOND DARTSLIVE HOME LED DARTBOARD + 3D STUCK DARTS HIT STAGE === */}
             {shouldShowHitPopup && activeHit && (
               <div
                 key={`hit-popup-${hitPulseKey}`}
-                className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4"
+                className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center dl-grid-bg bg-black/88 backdrop-blur-sm p-4 overflow-hidden"
               >
-                <div className="animate-hit-stage flex flex-col items-center gap-3 w-full max-w-[360px]">
-                  <div className="w-[min(280px,46vh)] sm:w-[min(340px,52vh)]">
+                {/* Dramatic neon LED halo behind board on high-value hits */}
+                <div
+                  aria-hidden="true"
+                  className={`absolute h-[420px] w-[420px] rounded-full blur-[95px] opacity-40 ${
+                    activeHit.ring === 'INNER_BULL' ||
+                    activeHit.ring === 'OUTER_BULL'
+                      ? 'bg-red-500'
+                      : activeHit.ring === 'TRIPLE'
+                        ? 'bg-amber-400'
+                        : activeHit.ring === 'DOUBLE'
+                          ? 'bg-blue-500'
+                          : 'bg-sky-500/60'
+                  }`}
+                />
+
+                <div className="animate-hit-stage relative z-10 flex flex-col items-center gap-3 w-full max-w-[440px]">
+                  <div className="w-[min(320px,50vh)] sm:w-[min(400px,58vh)]">
                     <InteractiveDartboard
                       activeHit={activeHit}
                       roundDarts={turnDarts}
@@ -1560,14 +1551,37 @@ export function GamePlayView({
                       onSimulateChange={onNextPlayer}
                       interactive={false}
                       hideControls
-                      focusHit={activeHit}
+                      ledMode
                     />
                   </div>
-                  <div className="inline-flex items-center gap-3 rounded-full border-2 border-cyan-400/75 bg-slate-950/95 px-6 py-2 shadow-2xl shadow-cyan-500/30">
-                    <span className="text-2xl sm:text-3xl font-black tracking-wide text-cyan-300 font-mono">
+                  <div
+                    className={`inline-flex items-center gap-3.5 px-7 py-2 border-2 shadow-2xl ${
+                      activeHit.ring === 'INNER_BULL' ||
+                      activeHit.ring === 'OUTER_BULL'
+                        ? 'border-red-400 bg-gradient-to-r from-red-700 via-red-600 to-rose-700 shadow-red-600/45'
+                        : activeHit.ring === 'TRIPLE'
+                          ? 'border-amber-300 bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 text-slate-950 shadow-amber-400/45'
+                          : activeHit.ring === 'DOUBLE'
+                            ? 'border-blue-400 bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-700 shadow-blue-600/45'
+                            : 'border-white/25 bg-[#0b0c10]/95 shadow-black/80'
+                    }`}
+                  >
+                    <span
+                      className={`text-2xl sm:text-3xl font-black italic tracking-wide font-mono ${
+                        activeHit.ring === 'TRIPLE'
+                          ? 'text-slate-950'
+                          : 'text-white'
+                      }`}
+                    >
                       {activeHit.label}
                     </span>
-                    <span className="text-2xl sm:text-3xl font-black text-white font-mono">
+                    <span
+                      className={`text-2xl sm:text-3xl font-black font-mono ${
+                        activeHit.ring === 'TRIPLE'
+                          ? 'text-slate-950'
+                          : 'text-yellow-300'
+                      }`}
+                    >
                       +{getHitScore(activeHit, fatBull)}
                     </span>
                   </div>
@@ -1575,18 +1589,12 @@ export function GamePlayView({
               </div>
             )}
 
-            {/* === LEG WINNER / MATCH CHAMPION OVERLAY (fits right over stage, no scrolling!) === */}
+            {/* === LEG WINNER / MATCH CHAMPION OVERLAY (Official DARTSLIVE Victory Frame) === */}
             {match.legWinnerIndex !== null && (
-              <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#05060b]/85 backdrop-blur-md p-4">
-                <SpotlightCard
-                  activeBeam
-                  beamFrom="#fbbf24"
-                  beamTo="#e879f9"
-                  spotlightColor="rgba(251, 191, 36, 0.22)"
-                  className="animate-award-pop rb-glass-panel w-full max-w-xl rounded-3xl border border-amber-400/50 p-6 sm:p-8 text-center shadow-[0_24px_80px_rgba(0,0,0,0.75)]"
-                >
+              <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/86 backdrop-blur-sm p-4">
+                <div className="animate-award-pop dl-panel w-full max-w-xl rounded-2xl border-2 border-red-500/80 p-6 sm:p-8 text-center shadow-[0_0_70px_rgba(220,38,38,0.35)]">
                   <div className="space-y-4">
-                  <div className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 px-4 py-1 text-xs sm:text-sm font-black text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.45)]">
+                  <div className="inline-flex items-center gap-2 bg-gradient-to-r from-red-600 to-amber-500 px-5 py-1 text-xs sm:text-sm font-black tracking-[0.18em] text-white uppercase shadow-lg">
                     {match.matchWinnerIndex !== null ? (
                       <>
                         <Crown className="h-4 w-4" />
@@ -1606,13 +1614,12 @@ export function GamePlayView({
                         name={match.config.players[match.legWinnerIndex] ?? ''}
                         avatarDataUrl={playerAvatars[match.legWinnerIndex]}
                         size="xl"
-                        className="ring-4 ring-amber-400/70 shadow-xl shadow-amber-500/25"
+                        className="ring-4 ring-amber-400/80 shadow-xl shadow-amber-500/25"
                       />
                     </div>
                   )}
 
-                  <h2 className="text-3xl sm:text-5xl font-black text-white">
-                    <ShinyText>
+                  <h2 className="text-3xl sm:text-5xl font-black italic text-white drop-shadow">
                     {leg.kind === 'party' &&
                     leg.loserIndex !== null &&
                     match.config.players.length === 1
@@ -1625,7 +1632,6 @@ export function GamePlayView({
                               : `總分 ${leg.players[0].score}`
                           }`
                         : `🎉 ${match.config.players[match.legWinnerIndex]} 獲勝！`}
-                    </ShinyText>
                   </h2>
 
                   {leg.kind === 'party' && leg.lastActionBanner && (
@@ -1639,7 +1645,7 @@ export function GamePlayView({
                       {match.config.players.map((name, i) => (
                         <span
                           key={i}
-                          className="rounded-xl bg-black/50 border border-white/10 px-4 py-1.5"
+                          className="rounded-lg bg-black/75 border border-white/12 px-4 py-1.5"
                         >
                           {name}:{' '}
                           <strong className="text-amber-300 text-lg">
@@ -1655,7 +1661,7 @@ export function GamePlayView({
                       <button
                         type="button"
                         onClick={() => onStartNextLeg()}
-                        className="rb-cta-shimmer relative overflow-hidden inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-300 to-orange-400 px-6 py-3 text-base font-black text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.4)] hover:brightness-110 transition"
+                        className="rb-cta-shimmer relative overflow-hidden inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-500 px-6 py-3 text-base font-black text-white shadow-[0_0_24px_rgba(220,38,38,0.45)] hover:brightness-110 transition"
                       >
                         進入第 {match.currentLegIndex + 2} 局 (Next Leg) →
                       </button>
@@ -1664,7 +1670,7 @@ export function GamePlayView({
                         <button
                           type="button"
                           onClick={onRematch}
-                          className="rb-cta-shimmer relative overflow-hidden inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 px-6 py-3 text-base font-black text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.4)] hover:brightness-110 transition"
+                          className="rb-cta-shimmer relative overflow-hidden inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-500 px-6 py-3 text-base font-black text-white shadow-[0_0_24px_rgba(220,38,38,0.45)] hover:brightness-110 transition"
                         >
                           <RotateCcw className="h-4 w-4" />
                           再戰一場 (Rematch)
@@ -1680,7 +1686,7 @@ export function GamePlayView({
                     )}
                   </div>
                   </div>
-                </SpotlightCard>
+                </div>
               </div>
             )}
           </div>
@@ -1697,11 +1703,11 @@ export function GamePlayView({
       {/* === IN-GAME OPTIONS MODAL === */}
       {optionsOpen && (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
           onClick={() => setOptionsOpen(false)}
         >
           <div
-            className="rb-glass-panel w-full max-w-md rounded-3xl border border-white/12 p-5 shadow-[0_24px_80px_rgba(0,0,0,0.75)] space-y-4"
+            className="dl-panel w-full max-w-md rounded-2xl border border-white/15 p-5 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
@@ -1931,8 +1937,8 @@ export function GamePlayView({
 
       {/* Optional Floating Manual Clickable Virtual Dartboard Modal (never stretches page height!) */}
       {manualBoardOpen && leg && match.legWinnerIndex === null && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 backdrop-blur-md p-4">
-          <div className="rb-glass-panel w-full max-w-md rounded-3xl border border-cyan-400/40 p-4 shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="dl-panel w-full max-w-md rounded-2xl border border-red-500/45 p-4 shadow-2xl">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-sm font-bold text-cyan-300">
                 手動點擊虛擬靶盤（點擊補分或模擬投鏢）

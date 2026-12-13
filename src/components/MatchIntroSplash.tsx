@@ -35,15 +35,15 @@ export function MatchIntroSplash({
           onDismiss()
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4 cursor-pointer"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/88 backdrop-blur-sm p-4 cursor-pointer"
     >
-      <div className="animate-award-pop w-full max-w-3xl rounded-3xl border-2 border-cyan-400/50 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 p-6 sm:p-8 shadow-[0_0_60px_rgba(34,211,238,0.22)] text-center space-y-6">
+      <div className="animate-award-pop dl-panel w-full max-w-3xl rounded-2xl border-2 border-red-500/70 p-6 sm:p-8 shadow-[0_0_60px_rgba(220,38,38,0.32)] text-center space-y-6">
         <div className="space-y-1">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/40 bg-cyan-500/15 px-3 py-0.5 text-[11px] font-black tracking-widest uppercase text-cyan-300">
+          <div className="inline-flex items-center gap-1.5 bg-red-600 px-3.5 py-0.5 text-[11px] font-black tracking-[0.2em] uppercase text-white">
             <Swords className="h-3.5 w-3.5" />
             {subtitle}
           </div>
-          <h2 className="text-3xl sm:text-4xl font-black italic tracking-wide text-white">
+          <h2 className="text-3xl sm:text-5xl font-black italic tracking-wide text-white">
             {title}
           </h2>
         </div>

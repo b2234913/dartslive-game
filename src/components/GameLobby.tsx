@@ -38,7 +38,6 @@ import {
   type UserProfile,
 } from '../storage/userRecords'
 import { PlayerAvatar } from './PlayerAvatar'
-import { ShinyText, SpotlightCard } from './ReactBitsUI'
 
 interface GameLobbyProps {
   defaultFatBull: boolean
@@ -312,203 +311,198 @@ export function GameLobby({
 
   return (
     <div className="space-y-5">
-      {/* Mode Selector Hero Cards (React Bits SpotlightCard + Active BorderBeam) */}
+      {/* DARTSLIVE Home Official Arcade Mode Selector Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <SpotlightCard
-          spotlightColor="rgba(34, 211, 238, 0.24)"
-          activeBeam={mode === '01'}
-          beamFrom="#22d3ee"
-          beamTo="#3b82f6"
-          className={`rb-glass-panel rounded-2xl border transition-all duration-300 ${
+        <button
+          type="button"
+          onClick={() => handleModeChange('01')}
+          className={`relative overflow-hidden rounded-xl border text-left p-4 sm:p-5 flex flex-col justify-between transition-all duration-200 ${
             mode === '01'
-              ? 'border-cyan-400/50 bg-gradient-to-br from-cyan-500/20 via-sky-500/10 to-[#0a0d18]/90 shadow-[0_12px_36px_rgba(34,211,238,0.18)] -translate-y-0.5'
-              : 'border-white/[0.08] hover:border-white/[0.18] hover:-translate-y-0.5'
+              ? 'dl-carbon-stripes border-red-500 bg-gradient-to-br from-red-600/28 via-[#140a0e] to-[#0a0b0e] shadow-[0_0_28px_rgba(220,38,38,0.28)] -translate-y-0.5'
+              : 'dl-panel border-white/10 hover:border-red-500/50 hover:-translate-y-0.5'
           }`}
         >
-          <button
-            type="button"
-            onClick={() => handleModeChange('01')}
-            className="w-full h-full p-4 sm:p-5 text-left flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center justify-between gap-1">
-                <div className="h-9 w-9 rounded-xl bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.2)]">
-                  <Target className="h-5 w-5" />
-                </div>
-                <span className="rounded-full border border-cyan-400/25 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-200 font-mono">
-                  301 / 501 / 701
-                </span>
+          <span
+            className={`absolute top-0 inset-x-0 h-1 ${
+              mode === '01' ? 'bg-red-500' : 'bg-red-600/45'
+            }`}
+          />
+          <div>
+            <div className="flex items-center justify-between gap-1">
+              <div className="h-9 w-9 rounded-lg bg-red-600/25 border border-red-500/50 flex items-center justify-center text-red-400">
+                <Target className="h-5 w-5" />
               </div>
-              <h2 className="mt-3 text-lg sm:text-xl font-black tracking-tight text-white">
-                01 GAME
-              </h2>
-              <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                經典減分賽，含結鏢建議與爆分還原
-              </p>
+              <span className="rounded bg-red-600/20 border border-red-500/40 px-2 py-0.5 text-[10px] font-black text-red-300 font-mono">
+                301 / 501 / 701
+              </span>
             </div>
-          </button>
-        </SpotlightCard>
+            <h2 className="mt-3 text-xl sm:text-2xl font-black italic tracking-tight text-white">
+              01 GAME
+            </h2>
+            <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+              經典減分賽，含結鏢建議與爆分還原
+            </p>
+          </div>
+        </button>
 
-        <SpotlightCard
-          spotlightColor="rgba(56, 189, 248, 0.24)"
-          activeBeam={mode === 'cricket'}
-          beamFrom="#38bdf8"
-          beamTo="#6366f1"
-          className={`rb-glass-panel rounded-2xl border transition-all duration-300 ${
+        <button
+          type="button"
+          onClick={() => handleModeChange('cricket')}
+          className={`relative overflow-hidden rounded-xl border text-left p-4 sm:p-5 flex flex-col justify-between transition-all duration-200 ${
             mode === 'cricket'
-              ? 'border-sky-400/50 bg-gradient-to-br from-sky-500/20 via-indigo-500/10 to-[#0a0d18]/90 shadow-[0_12px_36px_rgba(56,189,248,0.18)] -translate-y-0.5'
-              : 'border-white/[0.08] hover:border-white/[0.18] hover:-translate-y-0.5'
+              ? 'dl-carbon-stripes border-blue-500 bg-gradient-to-br from-blue-600/28 via-[#0a0f1c] to-[#0a0b0e] shadow-[0_0_28px_rgba(37,99,235,0.28)] -translate-y-0.5'
+              : 'dl-panel border-white/10 hover:border-blue-500/50 hover:-translate-y-0.5'
           }`}
         >
-          <button
-            type="button"
-            onClick={() => handleModeChange('cricket')}
-            className="w-full h-full p-4 sm:p-5 text-left flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center justify-between gap-1">
-                <div className="h-9 w-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 shadow-[0_0_16px_rgba(56,189,248,0.2)]">
-                  <Crosshair className="h-5 w-5" />
-                </div>
-                <span className="rounded-full border border-sky-400/25 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-200 font-mono">
-                  20–15 & BULL
-                </span>
+          <span
+            className={`absolute top-0 inset-x-0 h-1 ${
+              mode === 'cricket' ? 'bg-blue-500' : 'bg-blue-600/45'
+            }`}
+          />
+          <div>
+            <div className="flex items-center justify-between gap-1">
+              <div className="h-9 w-9 rounded-lg bg-blue-600/25 border border-blue-500/50 flex items-center justify-center text-blue-400">
+                <Crosshair className="h-5 w-5" />
               </div>
-              <h2 className="mt-3 text-lg sm:text-xl font-black tracking-tight text-white">
-                CRICKET
-              </h2>
-              <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                標準米老鼠、Cut-Throat 割喉與 MPR
-              </p>
+              <span className="rounded bg-blue-600/20 border border-blue-500/40 px-2 py-0.5 text-[10px] font-black text-blue-300 font-mono">
+                20–15 & BULL
+              </span>
             </div>
-          </button>
-        </SpotlightCard>
+            <h2 className="mt-3 text-xl sm:text-2xl font-black italic tracking-tight text-white">
+              CRICKET
+            </h2>
+            <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+              標準米老鼠、Cut-Throat 割喉與 MPR
+            </p>
+          </div>
+        </button>
 
-        <SpotlightCard
-          spotlightColor="rgba(251, 191, 36, 0.24)"
-          activeBeam={mode === 'match'}
-          beamFrom="#fbbf24"
-          beamTo="#f43f5e"
-          className={`rb-glass-panel rounded-2xl border transition-all duration-300 ${
+        <button
+          type="button"
+          onClick={() => handleModeChange('match')}
+          className={`relative overflow-hidden rounded-xl border text-left p-4 sm:p-5 flex flex-col justify-between transition-all duration-200 ${
             mode === 'match'
-              ? 'border-amber-400/50 bg-gradient-to-br from-amber-500/20 via-rose-500/10 to-[#0a0d18]/90 shadow-[0_12px_36px_rgba(251,191,36,0.18)] -translate-y-0.5'
-              : 'border-white/[0.08] hover:border-white/[0.18] hover:-translate-y-0.5'
+              ? 'dl-carbon-stripes border-amber-400 bg-gradient-to-br from-amber-500/25 via-[#181108] to-[#0a0b0e] shadow-[0_0_28px_rgba(245,158,11,0.26)] -translate-y-0.5'
+              : 'dl-panel border-white/10 hover:border-amber-400/50 hover:-translate-y-0.5'
           }`}
         >
-          <button
-            type="button"
-            onClick={() => handleModeChange('match')}
-            className="w-full h-full p-4 sm:p-5 text-left flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center justify-between gap-1">
-                <div className="h-9 w-9 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.2)]">
-                  <Swords className="h-5 w-5" />
-                </div>
-                <span className="rounded-full border border-amber-400/25 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-200 font-mono">
-                  3 / 5 LEGS
-                </span>
+          <span
+            className={`absolute top-0 inset-x-0 h-1 ${
+              mode === 'match' ? 'bg-amber-400' : 'bg-amber-500/45'
+            }`}
+          />
+          <div>
+            <div className="flex items-center justify-between gap-1">
+              <div className="h-9 w-9 rounded-lg bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-amber-300">
+                <Swords className="h-5 w-5" />
               </div>
-              <h2 className="mt-3 text-lg sm:text-xl font-black tracking-tight text-white">
-                MATCH 賽制
-              </h2>
-              <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                BO3 / BO5 與 DARTSLIVE Medley 混合賽
-              </p>
+              <span className="rounded bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-[10px] font-black text-amber-200 font-mono">
+                3 / 5 LEGS
+              </span>
             </div>
-          </button>
-        </SpotlightCard>
+            <h2 className="mt-3 text-xl sm:text-2xl font-black italic tracking-tight text-white">
+              MATCH 賽制
+            </h2>
+            <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+              BO3 / BO5 與 DARTSLIVE Medley 混合賽
+            </p>
+          </div>
+        </button>
 
-        <SpotlightCard
-          spotlightColor="rgba(52, 211, 153, 0.24)"
-          activeBeam={mode === 'practice'}
-          beamFrom="#34d399"
-          beamTo="#06b6d4"
-          className={`rb-glass-panel rounded-2xl border transition-all duration-300 ${
+        <button
+          type="button"
+          onClick={() => handleModeChange('practice')}
+          className={`relative overflow-hidden rounded-xl border text-left p-4 sm:p-5 flex flex-col justify-between transition-all duration-200 ${
             mode === 'practice'
-              ? 'border-emerald-400/50 bg-gradient-to-br from-emerald-500/20 via-teal-500/10 to-[#0a0d18]/90 shadow-[0_12px_36px_rgba(52,211,153,0.18)] -translate-y-0.5'
-              : 'border-white/[0.08] hover:border-white/[0.18] hover:-translate-y-0.5'
+              ? 'dl-carbon-stripes border-emerald-400 bg-gradient-to-br from-emerald-600/25 via-[#071611] to-[#0a0b0e] shadow-[0_0_28px_rgba(16,185,129,0.26)] -translate-y-0.5'
+              : 'dl-panel border-white/10 hover:border-emerald-400/50 hover:-translate-y-0.5'
           }`}
         >
-          <button
-            type="button"
-            onClick={() => handleModeChange('practice')}
-            className="w-full h-full p-4 sm:p-5 text-left flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center justify-between gap-1">
-                <div className="h-9 w-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shadow-[0_0_16px_rgba(52,211,153,0.2)]">
-                  <Flame className="h-5 w-5" />
-                </div>
-                <span className="rounded-full border border-emerald-400/25 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-200 font-mono">
-                  5 種練習
-                </span>
+          <span
+            className={`absolute top-0 inset-x-0 h-1 ${
+              mode === 'practice' ? 'bg-emerald-400' : 'bg-emerald-500/45'
+            }`}
+          />
+          <div>
+            <div className="flex items-center justify-between gap-1">
+              <div className="h-9 w-9 rounded-lg bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-emerald-300">
+                <Flame className="h-5 w-5" />
               </div>
-              <h2 className="mt-3 text-lg sm:text-xl font-black tracking-tight text-white">
-                PRACTICE
-              </h2>
-              <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                Count-Up、Cricket Count-Up、Shoot Out、Half-It、繞靶
-              </p>
+              <span className="rounded bg-emerald-500/20 border border-emerald-400/40 px-2 py-0.5 text-[10px] font-black text-emerald-200 font-mono">
+                5 種練習
+              </span>
             </div>
-          </button>
-        </SpotlightCard>
+            <h2 className="mt-3 text-xl sm:text-2xl font-black italic tracking-tight text-white">
+              PRACTICE
+            </h2>
+            <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+              Count-Up、Cricket Count-Up、Shoot Out、Half-It、繞靶
+            </p>
+          </div>
+        </button>
 
-        <SpotlightCard
-          spotlightColor="rgba(232, 121, 249, 0.26)"
-          activeBeam={mode === 'party'}
-          beamFrom="#e879f9"
-          beamTo="#f43f5e"
-          className={`col-span-2 sm:col-span-1 rb-glass-panel rounded-2xl border transition-all duration-300 ${
+        <button
+          type="button"
+          onClick={() => handleModeChange('party')}
+          className={`col-span-2 sm:col-span-1 relative overflow-hidden rounded-xl border text-left p-4 sm:p-5 flex flex-col justify-between transition-all duration-200 ${
             mode === 'party'
-              ? 'border-fuchsia-400/50 bg-gradient-to-br from-fuchsia-500/25 via-pink-500/10 to-[#0a0d18]/90 shadow-[0_12px_36px_rgba(232,121,249,0.22)] -translate-y-0.5'
-              : 'border-white/[0.08] hover:border-white/[0.18] hover:-translate-y-0.5'
+              ? 'dl-carbon-stripes border-fuchsia-400 bg-gradient-to-br from-fuchsia-600/28 via-[#19091b] to-[#0a0b0e] shadow-[0_0_28px_rgba(217,70,239,0.28)] -translate-y-0.5'
+              : 'dl-panel border-white/10 hover:border-fuchsia-400/50 hover:-translate-y-0.5'
           }`}
         >
-          <button
-            type="button"
-            onClick={() => handleModeChange('party')}
-            className="w-full h-full p-4 sm:p-5 text-left flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-center justify-between gap-1">
-                <div className="h-9 w-9 rounded-xl bg-fuchsia-500/20 border border-fuchsia-400/40 flex items-center justify-center text-fuchsia-300 shadow-[0_0_16px_rgba(232,121,249,0.22)]">
-                  <PartyPopper className="h-5 w-5" />
-                </div>
-                <span className="rounded-full border border-fuchsia-400/25 bg-fuchsia-500/15 px-2 py-0.5 text-[10px] font-bold text-fuchsia-200 font-mono">
-                  4 種派對
-                </span>
+          <span
+            className={`absolute top-0 inset-x-0 h-1 ${
+              mode === 'party' ? 'bg-fuchsia-400' : 'bg-fuchsia-500/45'
+            }`}
+          />
+          <div>
+            <div className="flex items-center justify-between gap-1">
+              <div className="h-9 w-9 rounded-lg bg-fuchsia-500/20 border border-fuchsia-400/50 flex items-center justify-center text-fuchsia-300">
+                <PartyPopper className="h-5 w-5" />
               </div>
-              <h2 className="mt-3 text-lg sm:text-xl font-black tracking-tight text-white">
-                PARTY 派對
-              </h2>
-              <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                海盜船、射磚塊、搶地盤、爆彈傳遞趣味對戰
-              </p>
+              <span className="rounded bg-fuchsia-500/20 border border-fuchsia-400/40 px-2 py-0.5 text-[10px] font-black text-fuchsia-200 font-mono">
+                4 種派對
+              </span>
             </div>
-          </button>
-        </SpotlightCard>
+            <h2 className="mt-3 text-xl sm:text-2xl font-black italic tracking-tight text-white">
+              PARTY 派對
+            </h2>
+            <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+              海盜船、射磚塊、搶地盤、爆彈傳遞趣味對戰
+            </p>
+          </div>
+        </button>
       </div>
 
       {/* Settings & Players Panel */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left: Game Rules */}
-        <SpotlightCard
-          spotlightColor="rgba(34, 211, 238, 0.12)"
-          className="lg:col-span-7 rb-glass-panel rounded-3xl border border-white/[0.09] p-5 sm:p-6 shadow-[0_16px_50px_rgba(0,0,0,0.45)]"
-        >
+        <section className="lg:col-span-7 dl-panel rounded-2xl p-5 sm:p-6">
           <div className="space-y-5">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.07]">
-            <h3 className="text-sm font-black uppercase tracking-[0.12em]">
-              <ShinyText>
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+            <div className="flex items-center gap-2">
+              <span
+                className={`h-4 w-1 rounded-sm ${
+                  mode === '01'
+                    ? 'bg-red-500'
+                    : mode === 'cricket'
+                      ? 'bg-blue-500'
+                      : mode === 'match'
+                        ? 'bg-amber-400'
+                        : mode === 'practice'
+                          ? 'bg-emerald-400'
+                          : 'bg-fuchsia-400'
+                }`}
+              />
+              <h3 className="text-sm font-black uppercase tracking-[0.12em] text-white">
                 {mode === 'practice'
                   ? '選擇練習項目'
                   : mode === 'party'
                     ? '選擇派對趣味遊戲（不影響正式 Rating）'
                     : '遊戲規則設定'}
-              </ShinyText>
-            </h3>
-            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-300">
+              </h3>
+            </div>
+            <span className="rounded bg-black/70 border border-white/12 px-2.5 py-0.5 text-[10px] font-mono font-black uppercase tracking-wider text-slate-200">
               {mode === '01'
                 ? `${zeroOneStart}`
                 : mode === 'cricket'
@@ -957,13 +951,10 @@ export function GameLobby({
             </div>
           )}
           </div>
-        </SpotlightCard>
+        </section>
 
         {/* Right: Players & Start */}
-        <SpotlightCard
-          spotlightColor="rgba(168, 85, 247, 0.14)"
-          className="lg:col-span-5 rb-glass-panel rounded-3xl border border-white/[0.09] p-5 sm:p-6 shadow-[0_16px_50px_rgba(0,0,0,0.45)]"
-        >
+        <section className="lg:col-span-5 dl-panel rounded-2xl p-5 sm:p-6">
           <div className="h-full flex flex-col justify-between gap-5">
           <div className="space-y-3.5">
             <div className="flex items-center justify-between">
@@ -1192,10 +1183,10 @@ export function GameLobby({
               type="button"
               onClick={handleLaunchGame}
               disabled={hasDuplicatePlayers}
-              className="rb-cta-shimmer relative overflow-hidden w-full inline-flex items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-cyan-400 via-sky-400 to-indigo-400 px-6 py-4 text-base sm:text-lg font-black tracking-wide text-slate-950 shadow-[0_0_34px_rgba(34,211,238,0.34)] ring-1 ring-white/30 hover:brightness-110 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:brightness-100 transition-all"
+              className="rb-cta-shimmer relative overflow-hidden w-full inline-flex items-center justify-center gap-2.5 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-red-500 px-6 py-4 text-base sm:text-lg font-black italic tracking-wider uppercase text-white shadow-[0_0_32px_rgba(220,38,38,0.45)] border border-red-400/40 hover:brightness-110 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:brightness-100 transition-all"
             >
               <Play className="h-5 w-5 fill-current" />
-              開始遊戲 •{' '}
+              GAME START •{' '}
               {mode === '01'
                 ? `${zeroOneStart}`
                 : mode === 'cricket'
@@ -1207,7 +1198,7 @@ export function GameLobby({
                       : `${matchLength} LEGS MATCH`}
             </button>
           </div>
-        </SpotlightCard>
+        </section>
       </div>
     </div>
   )
