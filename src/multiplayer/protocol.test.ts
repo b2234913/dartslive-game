@@ -12,6 +12,7 @@ import {
   generateRoomCode,
   isValidRoomCode,
   normalizeRoomCode,
+  parseRoomCodeInput,
   type OnlineMember,
 } from './protocol'
 
@@ -47,6 +48,15 @@ describe('Online Multiplayer Protocol Helpers', () => {
     expect(normalizeRoomCode('ab3-k9p')).toBe('AB3K9P')
     expect(isValidRoomCode('ab3-k9p')).toBe(true)
     expect(isValidRoomCode('AB3')).toBe(false)
+
+    // Copy-paste edge cases (hyphens, spaces, newlines, or full invite URL)
+    expect(parseRoomCodeInput('AB3-K9P')).toBe('AB3K9P')
+    expect(parseRoomCodeInput('  ab3 - k9p \n')).toBe('AB3K9P')
+    expect(
+      parseRoomCodeInput(
+        'https://b2234913.github.io/dartslive-game/test/?room=AB3-K9P',
+      ),
+    ).toBe('AB3K9P')
   })
 
   it('builds and extracts room invite URLs cleanly', () => {

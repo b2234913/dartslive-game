@@ -172,6 +172,18 @@ export function normalizeRoomCode(raw: string): string {
     .slice(0, ROOM_CODE_LENGTH)
 }
 
+/**
+ * Parses pasted/typed room input cleanly — strips hyphens/spaces/newlines,
+ * and even extracts `?room=XXXXXX` if the user pastes a full invite URL!
+ */
+export function parseRoomCodeInput(raw: string): string {
+  const match = raw.match(/[?&]room=([A-Za-z0-9-]+)/i)
+  if (match?.[1]) {
+    return normalizeRoomCode(match[1])
+  }
+  return normalizeRoomCode(raw)
+}
+
 export function isValidRoomCode(raw: string): boolean {
   return normalizeRoomCode(raw).length === ROOM_CODE_LENGTH
 }

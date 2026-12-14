@@ -34,6 +34,7 @@ import {
   getOnlineBoardLabel,
   isValidRoomCode,
   normalizeRoomCode,
+  parseRoomCodeInput,
   type OnlineBoardKind,
   type OnlineConfigSnapshot,
   type OnlineMember,
@@ -228,7 +229,7 @@ export function OnlineRoomView({
   onRequestResync,
 }: OnlineRoomViewProps) {
   const [joinInput, setJoinInput] = useState<string>(() =>
-    formatRoomCode(initialJoinCode),
+    parseRoomCodeInput(initialJoinCode),
   )
   const [copiedMode, setCopiedMode] = useState<'link' | 'code' | null>(null)
   const [configVersion, setConfigVersion] = useState(0)
@@ -270,7 +271,7 @@ export function OnlineRoomView({
     const text =
       kind === 'link'
         ? buildInviteUrl(roomCode, window.location.href)
-        : formatRoomCode(roomCode)
+        : normalizeRoomCode(roomCode)
     void navigator.clipboard?.writeText(text).then(() => {
       setCopiedMode(kind)
       window.setTimeout(() => setCopiedMode(null), 1800)
@@ -566,7 +567,7 @@ export function OnlineRoomView({
                   輸入 6 碼房號加入
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                  向房主索取 6 碼房號（例如 <span className="font-mono text-slate-200">AB3-K9P</span>），或直接點擊房主分享的網址即可進入。
+                  向房主索取 6 碼房號（例如 <span className="font-mono text-slate-200">AB3K9P</span>），也可直接貼上含「-」的房號或完整邀請連結！
                 </p>
               </div>
 
@@ -575,7 +576,7 @@ export function OnlineRoomView({
                   type="text"
                   value={joinInput}
                   onChange={(e) =>
-                    setJoinInput(formatRoomCode(e.target.value))
+                    setJoinInput(parseRoomCodeInput(e.target.value))
                   }
                   onKeyDown={(e) => {
                     if (
@@ -586,9 +587,10 @@ export function OnlineRoomView({
                       onJoinRoom(normalizeRoomCode(joinInput))
                     }
                   }}
-                  placeholder="輸入 6 碼房號（如 482-915）"
-                  maxLength={7}
-                  className="w-full rounded-xl border-2 border-blue-500/45 bg-black/80 px-4 py-3 text-center text-2xl font-mono font-black tracking-[0.25em] text-white uppercase focus:border-blue-400 focus:outline-none"
+                  placeholder="輸入或貼上 6 碼房號"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="w-full rounded-xl border-2 border-blue-500/45 bg-black/80 px-4 py-3 text-center text-2xl font-mono font-black tracking-[0.32em] text-white uppercase focus:border-blue-400 focus:outline-none"
                 />
                 <button
                   type="button"
@@ -619,8 +621,8 @@ export function OnlineRoomView({
                 <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
                   ROOM CODE 房間代碼
                 </div>
-                <div className="text-3xl sm:text-4xl font-mono font-black tracking-[0.18em] text-white">
-                  {formatRoomCode(roomCode)}
+                <div className="text-3xl sm:text-4xl font-mono font-black tracking-[0.22em] text-white select-all">
+                  {normalizeRoomCode(roomCode)}
                 </div>
               </div>
 
