@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: ['main']
+    branches: ['main', 'test']
   workflow_dispatch:
 
 permissions:
@@ -18,26 +18,83 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout main branch
         uses: actions/checkout@v4
+        with:
+          ref: main
+          path: src-main
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
+          cache-dependency-path: src-main/package-lock.json
 
-      - name: Install dependencies
+      - name: Install dependencies (main)
+        working-directory: src-main
         run: npm ci
 
-      - name: Run unit tests
+      - name: Run unit tests (main)
+        working-directory: src-main
         run: npm test
 
-      - name: Run lint
+      - name: Run lint (main)
+        working-directory: src-main
         run: npm run lint
 
-      - name: Build production bundle
+      - name: Build production bundle (main)
+        working-directory: src-main
         run: npm run build
+
+      - name: Stage main output at site root
+        run: |
+          mkdir -p site
+          cp -r src-main/dist/. site/
+          touch site/.nojekyll
+
+      - name: Check if test branch exists
+        id: check_test
+        working-directory: src-main
+        run: |
+          if git ls-remote --exit-code --heads origin test >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout test branch
+        if: steps.check_test.outputs.exists == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: test
+          path: src-test
+
+      - name: Install dependencies (test)
+        if: steps.check_test.outputs.exists == 'true'
+        working-directory: src-test
+        run: npm ci
+
+      - name: Run unit tests (test)
+        if: steps.check_test.outputs.exists == 'true'
+        working-directory: src-test
+        run: npm test
+
+      - name: Run lint (test)
+        if: steps.check_test.outputs.exists == 'true'
+        working-directory: src-test
+        run: npm run lint
+
+      - name: Build production bundle (test)
+        if: steps.check_test.outputs.exists == 'true'
+        working-directory: src-test
+        run: npm run build
+
+      - name: Stage test output under /test/
+        if: steps.check_test.outputs.exists == 'true'
+        run: |
+          mkdir -p site/test
+          cp -r src-test/dist/. site/test/
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -45,7 +102,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: './dist'
+          path: './site'
 
   deploy:
     environment:
