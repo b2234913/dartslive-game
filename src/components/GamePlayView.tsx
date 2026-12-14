@@ -26,11 +26,7 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { createDartHit } from '../board/dartsliveProtocol'
 import { getHitScore, type DartHit } from '../board/types'
-import {
-  getCheckoutSuggestion,
-  getCheckoutTargetSubtitle,
-  parseCheckoutTargetToHit,
-} from '../game/checkout'
+import { getCheckoutSuggestion } from '../game/checkout'
 import { getCricketMPR, isTargetClosedByAll } from '../game/cricketEngine'
 import {
   getVoiceVolume,
@@ -161,10 +157,6 @@ const CABINET_PLAYER_THEMES = [
 ]
 
 const LONG_PRESS_UNDO_MS = 550
-const EMPTY_TESTED_KEYS = new Set<string>()
-const EMPTY_DARTS: DartHit[] = []
-const NOOP_HIT = () => {}
-const NOOP_CHANGE = () => {}
 
 /** Official DARTSLIVE-style bold italic hit label & color for the 3-dart right rail */
 function formatCabinetDartSlot(hit: DartHit): {
@@ -625,7 +617,7 @@ function ZeroOneCabinetStage({ state }: { state: ZeroOneState }) {
         <div
           className={`dartslive-3d-score font-black leading-none tracking-tight text-white tabular-nums select-none transition-all ${
             checkout
-              ? 'text-[clamp(4.4rem,19vh,11.5rem)]'
+              ? 'text-[clamp(5.6rem,30vh,18rem)]'
               : 'text-[clamp(6.2rem,34vh,21rem)]'
           }`}
         >
@@ -667,73 +659,34 @@ function ZeroOneCabinetStage({ state }: { state: ZeroOneState }) {
         </span>
       </div>
 
-      {/* Visual Zoomed Dartboard Segment Checkout Guide */}
+      {/* Clean, giant far-readable text-only REQUIRE CHECKOUT strip (e.g., D-BULL → T7) */}
       {checkout && (
-        <div className="dl-panel mt-3 sm:mt-4 inline-flex flex-col items-center gap-2 rounded-2xl border-2 border-amber-400/85 px-5 sm:px-7 py-2.5 sm:py-3.5 shadow-[0_0_40px_rgba(251,191,36,0.28)]">
-          <div className="inline-flex items-center gap-2 text-sm sm:text-base md:text-lg font-black tracking-widest text-amber-300 uppercase">
-            <Sparkles className="h-4 w-4 sm:h-5 sm:w-5 text-amber-300 shrink-0" />
+        <div className="dl-panel mt-4 sm:mt-5 inline-flex flex-col items-center gap-2.5 rounded-2xl border-2 border-amber-400/85 px-6 sm:px-8 py-3 sm:py-4 shadow-[0_0_40px_rgba(251,191,36,0.28)]">
+          <div className="inline-flex items-center gap-2 text-xs sm:text-sm md:text-base font-black tracking-[0.22em] text-amber-300 uppercase">
+            <Sparkles className="h-4 w-4 text-amber-300 shrink-0" />
             <span>REQUIRE CHECKOUT</span>
           </div>
 
-          <div className="flex items-center justify-center gap-2.5 sm:gap-4">
+          <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
             {checkout.map((step, i) => {
-              const targetHit = parseCheckoutTargetToHit(step)
-              const subtitle = getCheckoutTargetSubtitle(step, state.fatBull)
               const isPrimary = i === 0
-
               return (
-                <div key={`${step}-${i}`} className="flex items-center gap-2.5 sm:gap-3.5">
-                  <div className="flex flex-col items-center gap-1">
-                    {targetHit ? (
-                      <div
-                        className={`relative ${
-                          isPrimary
-                            ? 'w-[82px] sm:w-[106px] md:w-[122px]'
-                            : 'w-[70px] sm:w-[90px] md:w-[102px] opacity-90'
-                        }`}
-                      >
-                        <InteractiveDartboard
-                          activeHit={targetHit}
-                          roundDarts={EMPTY_DARTS}
-                          hitPulseKey={0}
-                          fatBull={state.fatBull}
-                          testedSegmentKeys={EMPTY_TESTED_KEYS}
-                          onSimulateHit={NOOP_HIT}
-                          onSimulateChange={NOOP_CHANGE}
-                          interactive={false}
-                          hideControls
-                          focusHit={targetHit}
-                          compactTarget
-                          primaryTarget={isPrimary}
-                        />
-                        <span
-                          className={`pointer-events-none absolute -top-2 -left-2 rounded-full px-2 py-0.5 text-[11px] font-black font-mono shadow ${
-                            isPrimary
-                              ? 'bg-amber-400 text-slate-950'
-                              : 'bg-slate-800 border border-amber-400/40 text-amber-200'
-                          }`}
-                        >
-                          {isPrimary ? 'NEXT' : `#${i + 1}`}
-                        </span>
-                      </div>
-                    ) : null}
-
-                    <span
-                      className={`rounded-lg px-3 py-0.5 text-base sm:text-xl md:text-2xl font-black font-mono leading-tight shadow ${
-                        isPrimary
-                          ? 'bg-amber-400 text-slate-950'
-                          : 'bg-amber-500/25 border border-amber-400/50 text-amber-200'
-                      }`}
-                    >
-                      {step}
-                    </span>
-                    <span className="text-xs sm:text-sm font-bold text-slate-200 leading-none">
-                      {subtitle}
-                    </span>
-                  </div>
+                <div
+                  key={`${step}-${i}`}
+                  className="flex items-center gap-3 sm:gap-4"
+                >
+                  <span
+                    className={`rounded-xl px-4 sm:px-6 py-1.5 sm:py-2 text-2xl sm:text-4xl md:text-5xl font-black font-mono tracking-wide leading-none shadow-lg ${
+                      isPrimary
+                        ? 'bg-amber-400 text-slate-950 shadow-amber-400/35'
+                        : 'bg-amber-500/20 border-2 border-amber-400/65 text-amber-200'
+                    }`}
+                  >
+                    {step}
+                  </span>
 
                   {i < checkout.length - 1 && (
-                    <ArrowRight className="h-5 w-5 sm:h-6 sm:w-6 text-amber-300 shrink-0 -mt-5" />
+                    <ArrowRight className="h-6 w-6 sm:h-8 sm:w-8 text-amber-300 shrink-0" />
                   )}
                 </div>
               )
