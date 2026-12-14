@@ -135,7 +135,6 @@ import {
   findUserProfileByName,
   loadRatingStatsMode,
   loadRecordsStore,
-  recordPracticeRound,
   renameUserProfile,
   saveRatingStatsMode,
   saveRecordsStore,
@@ -1663,20 +1662,6 @@ export default function App() {
           )
           const award = evaluateRoundAward(nextDarts, currentFatBull)
           setRoundAward(award)
-          const practiceUser =
-            selectedUserRef.current === '__ALL__'
-              ? null
-              : selectedUserRef.current
-          if (practiceUser) {
-            updateRecordsStore((prev) =>
-              recordPracticeRound(prev, {
-                userName: practiceUser,
-                darts: nextDarts,
-                fatBull: currentFatBull,
-                awardId: award?.id ?? null,
-              }),
-            )
-          }
           if (award) {
             showAwardBanner(award, nextRoundTotal)
             if (soundEnabledRef.current) {
@@ -1725,7 +1710,6 @@ export default function App() {
       handleMatchNextPlayer,
       roundNumber,
       showAwardBanner,
-      updateRecordsStore,
     ],
   )
 
@@ -3936,33 +3920,9 @@ export default function App() {
                     <h2 className="text-sm font-semibold text-slate-200">
                       自由練靶與靶位驗證
                     </h2>
-                    <select
-                      value={
-                        selectedUser === '__ALL__' ? '__NONE__' : selectedUser
-                      }
-                      onChange={(e) =>
-                        setSelectedUser(
-                          e.target.value === '__NONE__'
-                            ? '__ALL__'
-                            : e.target.value,
-                        )
-                      }
-                      className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-0.5 text-xs font-semibold text-cyan-300 focus:border-cyan-400 focus:outline-none"
-                      title="選擇自由練靶要記錄在哪位玩家名下"
-                    >
-                      {recordsStore.users.length === 0 ? (
-                        <option value="__NONE__">暫時試投（不紀錄）</option>
-                      ) : (
-                        <>
-                          {recordsStore.users.map((u) => (
-                            <option key={u.id} value={u.name}>
-                              記錄給：{u.name}
-                            </option>
-                          ))}
-                          <option value="__NONE__">暫時試投（不紀錄）</option>
-                        </>
-                      )}
-                    </select>
+                    <span className="rounded-md border border-white/12 bg-black/60 px-2 py-0.5 text-[11px] font-semibold text-slate-400">
+                      純試投（不紀錄數據）
+                    </span>
                   </div>
                   <div className="flex items-center gap-2">
                     <button

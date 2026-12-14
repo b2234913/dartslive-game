@@ -837,7 +837,7 @@ export function DailyRecordsView({
                     : '這一天尚無練鏢紀錄'}
                 </div>
                 <p className="text-xs text-slate-500">
-                  完成 01 Game、Cricket 或在「連線 / 練靶」完成 3 鏢試投，就會自動紀錄在此！
+                  完成 01 Game、Cricket 或練習模式（如 Count-Up），就會自動紀錄在此！
                 </p>
               </div>
             ) : (
