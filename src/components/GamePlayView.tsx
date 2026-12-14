@@ -44,6 +44,10 @@ import {
 } from '../game/partyEngine'
 import {
   CRICKET_COUNT_UP_TARGETS,
+  formatAroundTheClockTarget,
+  getAroundTheClockTargets,
+  getAroundTheClockTotalTargets,
+  getAroundTheClockVariantMeta,
   getPracticeModeTitle,
   getPracticeMPR,
   getPracticePPD,
@@ -880,22 +884,41 @@ function CricketCabinetStage({ state }: { state: CricketState }) {
 function PracticeCabinetStage({ state }: { state: PracticeState }) {
   const activePlayer = state.players[state.currentPlayerIndex]
   const targetLabel = getPracticeRoundTargetLabel(state)
+  const clockVariantMeta =
+    state.practiceMode === 'around_the_clock'
+      ? getAroundTheClockVariantMeta(state.aroundTheClockVariant)
+      : null
+  const clockTotalTargets =
+    state.practiceMode === 'around_the_clock'
+      ? getAroundTheClockTotalTargets(state.aroundTheClockVariant)
+      : 21
+  const gridTargets =
+    state.practiceMode === 'around_the_clock'
+      ? getAroundTheClockTargets(state.aroundTheClockVariant)
+      : [...Array.from({ length: 20 }, (_, i) => i + 1), 25]
 
   return (
     <div className="flex-1 min-h-0 flex flex-col items-center justify-center -translate-y-3 sm:-translate-y-6 px-4 sm:px-52 md:px-56 text-center">
       {state.practiceMode !== 'count_up' && (
-        <div className="mb-2 inline-flex items-center gap-2.5 rounded-full border-2 border-emerald-400/60 bg-emerald-500/20 px-5 py-1.5 text-sm sm:text-lg font-black tracking-wider text-emerald-200">
-          <span>TARGET:</span>
-          <span className="font-mono text-white text-lg sm:text-2xl">
-            {targetLabel}
-          </span>
+        <div className="mb-2 flex flex-wrap items-center justify-center gap-2">
+          <div className="inline-flex items-center gap-2.5 rounded-full border-2 border-emerald-400/60 bg-emerald-500/20 px-5 py-1.5 text-sm sm:text-lg font-black tracking-wider text-emerald-200">
+            <span>TARGET:</span>
+            <span className="font-mono text-white text-lg sm:text-2xl">
+              {targetLabel}
+            </span>
+          </div>
+          {clockVariantMeta && (
+            <span className="rounded-full border border-white/15 bg-black/70 px-3 py-1 text-xs font-mono font-bold text-emerald-300">
+              {clockVariantMeta.shortLabel}
+            </span>
+          )}
         </div>
       )}
 
       {/* Giant viewport-adaptive 3D Center Score */}
       <div className="dartslive-3d-score text-[clamp(4.5rem,18vh,11rem)] font-black leading-none tracking-tight text-white tabular-nums select-none">
         {state.practiceMode === 'around_the_clock' ? (
-          `${activePlayer.score}/21`
+          `${activePlayer.score}/${clockTotalTargets}`
         ) : (
           <AnimatedCounter value={activePlayer.score} />
         )}
@@ -1032,14 +1055,23 @@ function PracticeCabinetStage({ state }: { state: PracticeState }) {
 
       {(state.practiceMode === 'shoot_out' ||
         state.practiceMode === 'around_the_clock') && (
-        <div className="mt-4 w-full max-w-xl grid grid-cols-7 gap-1.5">
-          {[...Array.from({ length: 20 }, (_, i) => i + 1), 25].map((num) => {
+        <div
+          className={`mt-4 w-full max-w-xl grid gap-1.5 ${
+            gridTargets.length === 20 ? 'grid-cols-5' : 'grid-cols-7'
+          }`}
+        >
+          {gridTargets.map((num) => {
             const isShootOut = state.practiceMode === 'shoot_out'
             const hit = isShootOut
               ? activePlayer.hitTargets.includes(num)
               : activePlayer.clockTarget === 26 ||
                 (num === 25 ? false : num < activePlayer.clockTarget)
             const isNext = !isShootOut && activePlayer.clockTarget === num
+            const cellLabel = isShootOut
+              ? num === 25
+                ? 'BULL'
+                : String(num)
+              : formatAroundTheClockTarget(num, state.aroundTheClockVariant)
             return (
               <div
                 key={num}
@@ -1051,7 +1083,7 @@ function PracticeCabinetStage({ state }: { state: PracticeState }) {
                       : 'border-white/10 bg-black/45 text-slate-300'
                 }`}
               >
-                {num === 25 ? 'BULL' : num}
+                {cellLabel}
               </div>
             )
           })}
@@ -1097,7 +1129,7 @@ function CabinetBottomPlayerBar({
               ? '—'
               : leg.kind === 'practice' &&
                   leg.practiceMode === 'around_the_clock'
-                ? `${player.score}/21`
+                ? `${player.score}/${getAroundTheClockTotalTargets(leg.aroundTheClockVariant)}`
                 : leg.kind === 'party' && leg.partyMode === 'territory'
                   ? `${leg.players[idx].specialCount} 塊`
                   : String(player.score)
@@ -1374,6 +1406,17 @@ export function GamePlayView({
                       • {leg.outRule} OUT
                     </span>
                   )}
+                  {leg.kind === 'practice' &&
+                    leg.practiceMode === 'around_the_clock' && (
+                      <span className="text-emerald-300 uppercase">
+                        •{' '}
+                        {
+                          getAroundTheClockVariantMeta(
+                            leg.aroundTheClockVariant,
+                          ).shortLabel
+                        }
+                      </span>
+                    )}
                 </div>
               </div>
 

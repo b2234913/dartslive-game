@@ -18,8 +18,13 @@ import {
 import { useState } from 'react'
 import { buildLegPlan } from '../game/matchEngine'
 import { getPartyModeChineseName } from '../game/partyEngine'
-import { getPracticeModeTitle } from '../game/practiceEngine'
+import {
+  AROUND_THE_CLOCK_VARIANTS,
+  getAroundTheClockVariantMeta,
+  getPracticeModeTitle,
+} from '../game/practiceEngine'
 import type {
+  AroundTheClockVariant,
   CricketVariant,
   GameConfig,
   InOutRule,
@@ -181,6 +186,8 @@ export function GameLobby({
     LegGameType | 'choice'
   > | null>(null)
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('count_up')
+  const [aroundTheClockVariant, setAroundTheClockVariant] =
+    useState<AroundTheClockVariant>('all_bull')
   const [partyMode, setPartyMode] = useState<PartyMode>('pirate_barrel')
 
   const effectiveSlots: LobbyPlayerSlot[] =
@@ -208,6 +215,8 @@ export function GameLobby({
         ? customLegPlan
         : undefined,
     practiceMode,
+    aroundTheClockVariant:
+      practiceMode === 'around_the_clock' ? aroundTheClockVariant : undefined,
     partyMode,
   }
 
@@ -593,6 +602,49 @@ export function GameLobby({
                   )
                 })}
               </div>
+
+              {practiceMode === 'around_the_clock' && (
+                <div className="space-y-2 pt-1">
+                  <div className="text-xs font-bold text-emerald-300 tracking-wide">
+                    AROUND THE CLOCK 繞靶選項（選擇有效命中區域）
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {AROUND_THE_CLOCK_VARIANTS.map((variant, idx) => {
+                      const active = aroundTheClockVariant === variant.id
+                      return (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          onClick={() => setAroundTheClockVariant(variant.id)}
+                          className={`rounded-xl border px-3 py-2.5 text-left transition ${
+                            active
+                              ? 'border-emerald-400 bg-emerald-500/20 shadow-[0_0_16px_rgba(16,185,129,0.2)]'
+                              : 'border-white/10 bg-black/55 hover:border-white/25'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs sm:text-sm font-black text-white">
+                              {idx + 1}. {variant.label}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-mono font-bold ${
+                                active
+                                  ? 'bg-emerald-400 text-slate-950'
+                                  : 'bg-white/10 text-slate-300'
+                              }`}
+                            >
+                              {variant.includesBull ? '21 關' : '20 關'}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-slate-400 leading-snug">
+                            {variant.desc}
+                          </p>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
 
               {(practiceMode === 'count_up' ||
                 practiceMode === 'shoot_out' ||
@@ -1192,7 +1244,9 @@ export function GameLobby({
                 : mode === 'cricket'
                   ? 'CRICKET'
                   : mode === 'practice'
-                    ? getPracticeModeTitle(practiceMode)
+                    ? practiceMode === 'around_the_clock'
+                      ? `${getPracticeModeTitle(practiceMode)} (${getAroundTheClockVariantMeta(aroundTheClockVariant).shortLabel})`
+                      : getPracticeModeTitle(practiceMode)
                     : mode === 'party'
                       ? getPartyModeChineseName(partyMode)
                       : `${matchLength} LEGS MATCH`}

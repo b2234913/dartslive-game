@@ -118,6 +118,7 @@ export function createMatchState(config: GameConfig): MatchState {
       activeLeg: createPracticeState({
         players: config.players,
         practiceMode: config.practiceMode ?? 'count_up',
+        aroundTheClockVariant: config.aroundTheClockVariant,
         fatBull: config.fatBull,
         starterIndex: 0,
       }),

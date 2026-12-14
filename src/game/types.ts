@@ -11,6 +11,13 @@ export type PracticeMode =
   | 'half_it'
   | 'around_the_clock'
 
+export type AroundTheClockVariant =
+  | 'all_bull'
+  | 'double_only'
+  | 'triple_only'
+  | 'single_bull'
+  | 'double_bull'
+
 export type PartyMode =
   | 'pirate_barrel'
   | 'brick_breaker'
@@ -42,6 +49,7 @@ export interface GameConfig {
   customLegPlan?: Array<LegGameType | 'choice'>
   // Practice settings
   practiceMode?: PracticeMode
+  aroundTheClockVariant?: AroundTheClockVariant
   // Party settings
   partyMode?: PartyMode
 }
@@ -129,6 +137,7 @@ export interface PracticePlayerState {
 export interface PracticeState {
   kind: 'practice'
   practiceMode: PracticeMode
+  aroundTheClockVariant?: AroundTheClockVariant
   fatBull: boolean
   maxRounds: number
   players: PracticePlayerState[]

@@ -4,6 +4,8 @@ import {
   advancePracticeTurn,
   applyPracticeDart,
   createPracticeState,
+  getAroundTheClockTotalTargets,
+  getPracticeRoundTargetLabel,
 } from './practiceEngine'
 
 const T20 = createDartHit(20, 'TRIPLE')
@@ -134,5 +136,126 @@ describe('Practice Games Engine', () => {
     expect(winRes.effect.legWon).toBe(true)
     expect(winRes.state.winnerIndex).toBe(0)
     expect(winRes.state.players[0].score).toBe(21)
+  })
+
+  it('enforces DOUBLE ONLY (D1..D20, no Bull) in AROUND THE CLOCK', () => {
+    let state = createPracticeState({
+      players: ['Victor'],
+      practiceMode: 'around_the_clock',
+      aroundTheClockVariant: 'double_only',
+      fatBull: true,
+    })
+
+    expect(getAroundTheClockTotalTargets('double_only')).toBe(20)
+    expect(getPracticeRoundTargetLabel(state)).toBe('D1')
+
+    // Single 1 & Triple 1 must be ignored
+    state = applyPracticeDart(state, createDartHit(1, 'OUTER_SINGLE')).state
+    state = applyPracticeDart(state, createDartHit(1, 'TRIPLE')).state
+    expect(state.players[0].clockTarget).toBe(1)
+    expect(state.players[0].score).toBe(0)
+
+    // Double 1 advances to D2
+    state = applyPracticeDart(state, createDartHit(1, 'DOUBLE')).state
+    expect(state.players[0].clockTarget).toBe(2)
+    expect(state.players[0].score).toBe(1)
+    expect(getPracticeRoundTargetLabel(state)).toBe('D2')
+    state = advancePracticeTurn(state)
+
+    for (let n = 2; n <= 19; n++) {
+      state = applyPracticeDart(state, createDartHit(n, 'DOUBLE')).state
+      if (state.waitingForChange) state = advancePracticeTurn(state)
+    }
+    expect(state.players[0].clockTarget).toBe(20)
+    expect(getPracticeRoundTargetLabel(state)).toBe('D20')
+
+    // Hitting D20 finishes immediately without Bull (20/20)
+    const winRes = applyPracticeDart(state, createDartHit(20, 'DOUBLE'))
+    expect(winRes.effect.legWon).toBe(true)
+    expect(winRes.state.players[0].score).toBe(20)
+    expect(winRes.state.players[0].clockTarget).toBe(26)
+  })
+
+  it('enforces TRIPLE ONLY (T1..T20, no Bull) in AROUND THE CLOCK', () => {
+    let state = createPracticeState({
+      players: ['Victor'],
+      practiceMode: 'around_the_clock',
+      aroundTheClockVariant: 'triple_only',
+      fatBull: true,
+    })
+
+    expect(getAroundTheClockTotalTargets('triple_only')).toBe(20)
+    expect(getPracticeRoundTargetLabel(state)).toBe('T1')
+
+    // Double 1 ignored; Triple 1 advances
+    state = applyPracticeDart(state, createDartHit(1, 'DOUBLE')).state
+    expect(state.players[0].clockTarget).toBe(1)
+    state = applyPracticeDart(state, createDartHit(1, 'TRIPLE')).state
+    expect(state.players[0].clockTarget).toBe(2)
+    state = applyPracticeDart(state, createDartHit(2, 'TRIPLE')).state
+    state = advancePracticeTurn(state)
+
+    for (let n = 3; n <= 19; n++) {
+      state = applyPracticeDart(state, createDartHit(n, 'TRIPLE')).state
+      if (state.waitingForChange) state = advancePracticeTurn(state)
+    }
+
+    const winRes = applyPracticeDart(state, createDartHit(20, 'TRIPLE'))
+    expect(winRes.effect.legWon).toBe(true)
+    expect(winRes.state.players[0].score).toBe(20)
+  })
+
+  it('enforces SINGLE + BULL and DOUBLE + BULL in AROUND THE CLOCK', () => {
+    // 1) SINGLE + BULL: rejects Double/Triple, accepts Inner/Outer Single, then finishes on Bull
+    let singleState = createPracticeState({
+      players: ['Victor'],
+      practiceMode: 'around_the_clock',
+      aroundTheClockVariant: 'single_bull',
+      fatBull: true,
+    })
+    expect(getPracticeRoundTargetLabel(singleState)).toBe('S1')
+    singleState = applyPracticeDart(singleState, createDartHit(1, 'DOUBLE')).state
+    singleState = applyPracticeDart(singleState, createDartHit(1, 'TRIPLE')).state
+    expect(singleState.players[0].clockTarget).toBe(1)
+    singleState = applyPracticeDart(singleState, createDartHit(1, 'INNER_SINGLE')).state
+    expect(singleState.players[0].clockTarget).toBe(2)
+    singleState = advancePracticeTurn(singleState)
+
+    for (let n = 2; n <= 20; n++) {
+      singleState = applyPracticeDart(
+        singleState,
+        createDartHit(n, 'OUTER_SINGLE'),
+      ).state
+      if (singleState.waitingForChange) {
+        singleState = advancePracticeTurn(singleState)
+      }
+    }
+    expect(singleState.players[0].clockTarget).toBe(25)
+    expect(getPracticeRoundTargetLabel(singleState)).toBe('BULL')
+    const singleWin = applyPracticeDart(singleState, S_BULL)
+    expect(singleWin.effect.legWon).toBe(true)
+    expect(singleWin.state.players[0].score).toBe(21)
+
+    // 2) DOUBLE + BULL: D1..D20 then requires Bull to finish (21 targets)
+    let doubleBullState = createPracticeState({
+      players: ['Victor'],
+      practiceMode: 'around_the_clock',
+      aroundTheClockVariant: 'double_bull',
+      fatBull: true,
+    })
+    for (let n = 1; n <= 20; n++) {
+      doubleBullState = applyPracticeDart(
+        doubleBullState,
+        createDartHit(n, 'DOUBLE'),
+      ).state
+      if (doubleBullState.waitingForChange) {
+        doubleBullState = advancePracticeTurn(doubleBullState)
+      }
+    }
+    expect(doubleBullState.winnerIndex).toBeNull()
+    expect(doubleBullState.players[0].clockTarget).toBe(25)
+    const dbWin = applyPracticeDart(doubleBullState, D_BULL)
+    expect(dbWin.effect.legWon).toBe(true)
+    expect(dbWin.state.players[0].score).toBe(21)
   })
 })

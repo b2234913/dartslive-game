@@ -986,7 +986,7 @@ export function DailyRecordsView({
                             )}
                             {s.kind === 'around_the_clock' && (
                               <span className="text-indigo-300">
-                                {s.pointsScored}/21 關
+                                {s.pointsScored} 關
                               </span>
                             )}
                             {(s.kind === '301' ||

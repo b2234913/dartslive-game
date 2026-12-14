@@ -1,11 +1,115 @@
 import { getHitScore, type DartHit } from '../board/types'
 import { evaluateRoundAward } from './awards'
 import type {
+  AroundTheClockVariant,
   PracticeMode,
   PracticePlayerState,
   PracticeState,
   ThrowEffect,
 } from './types'
+
+export interface AroundTheClockVariantMeta {
+  id: AroundTheClockVariant
+  label: string
+  shortLabel: string
+  desc: string
+  includesBull: boolean
+  ringPrefix: '' | 'S' | 'D' | 'T'
+}
+
+export const AROUND_THE_CLOCK_VARIANTS: readonly AroundTheClockVariantMeta[] = [
+  {
+    id: 'all_bull',
+    label: '1~20 + 紅心（任意倍區）',
+    shortLabel: '1~20 + BULL',
+    desc: '依序打 1→20（單/雙/三倍皆算）再打紅心收尾，共 21 關',
+    includesBull: true,
+    ringPrefix: '',
+  },
+  {
+    id: 'double_only',
+    label: '純雙倍區（D1~D20）',
+    shortLabel: 'DOUBLE ONLY',
+    desc: '僅限雙倍區 D1→D20（無紅心），強化結鏢雙倍準度，共 20 關',
+    includesBull: false,
+    ringPrefix: 'D',
+  },
+  {
+    id: 'triple_only',
+    label: '純三倍區（T1~T20）',
+    shortLabel: 'TRIPLE ONLY',
+    desc: '僅限三倍區 T1→T20（無紅心），高強度三倍控鏢訓練，共 20 關',
+    includesBull: false,
+    ringPrefix: 'T',
+  },
+  {
+    id: 'single_bull',
+    label: '單倍區 + 紅心（S1~S20 + BULL）',
+    shortLabel: 'SINGLE + BULL',
+    desc: '僅限單倍區 S1→S20（雙/三倍不算）再打紅心收尾，共 21 關',
+    includesBull: true,
+    ringPrefix: 'S',
+  },
+  {
+    id: 'double_bull',
+    label: '雙倍區 + 紅心（D1~D20 + BULL）',
+    shortLabel: 'DOUBLE + BULL',
+    desc: '僅限雙倍區 D1→D20 再打紅心收尾，完整結鏢繞靶，共 21 關',
+    includesBull: true,
+    ringPrefix: 'D',
+  },
+]
+
+export function getAroundTheClockVariantMeta(
+  variant?: AroundTheClockVariant,
+): AroundTheClockVariantMeta {
+  return (
+    AROUND_THE_CLOCK_VARIANTS.find((v) => v.id === variant) ??
+    AROUND_THE_CLOCK_VARIANTS[0]
+  )
+}
+
+export function getAroundTheClockTargets(
+  variant?: AroundTheClockVariant,
+): number[] {
+  const nums = Array.from({ length: 20 }, (_, i) => i + 1)
+  return getAroundTheClockVariantMeta(variant).includesBull
+    ? [...nums, 25]
+    : nums
+}
+
+export function getAroundTheClockTotalTargets(
+  variant?: AroundTheClockVariant,
+): number {
+  return getAroundTheClockVariantMeta(variant).includesBull ? 21 : 20
+}
+
+export function formatAroundTheClockTarget(
+  num: number,
+  variant?: AroundTheClockVariant,
+): string {
+  if (num > 25) return 'FINISH!'
+  if (num === 25) return 'BULL'
+  const { ringPrefix } = getAroundTheClockVariantMeta(variant)
+  return `${ringPrefix}${num}`
+}
+
+function doesHitMatchClockVariant(
+  hit: DartHit,
+  variant: AroundTheClockVariant,
+): boolean {
+  switch (variant) {
+    case 'all_bull':
+      return true
+    case 'single_bull':
+      return hit.ring === 'INNER_SINGLE' || hit.ring === 'OUTER_SINGLE'
+    case 'double_only':
+    case 'double_bull':
+      return hit.ring === 'DOUBLE'
+    case 'triple_only':
+      return hit.ring === 'TRIPLE'
+  }
+}
 
 export const CRICKET_COUNT_UP_TARGETS = [
   { round: 1, label: '20', targetNumber: 20 },
@@ -86,9 +190,10 @@ export function getPracticeRoundTargetLabel(state: PracticeState): string {
     }
     case 'around_the_clock': {
       const p = state.players[state.currentPlayerIndex]
-      if (p.clockTarget === 25) return 'BULL'
-      if (p.clockTarget > 25) return 'FINISH!'
-      return `${p.clockTarget}`
+      return formatAroundTheClockTarget(
+        p.clockTarget,
+        state.aroundTheClockVariant,
+      )
     }
   }
 }
@@ -96,6 +201,7 @@ export function getPracticeRoundTargetLabel(state: PracticeState): string {
 export function createPracticeState(options: {
   players: string[]
   practiceMode: PracticeMode
+  aroundTheClockVariant?: AroundTheClockVariant
   fatBull: boolean
   starterIndex?: number
 }): PracticeState {
@@ -105,6 +211,10 @@ export function createPracticeState(options: {
   return {
     kind: 'practice',
     practiceMode: options.practiceMode,
+    aroundTheClockVariant:
+      options.practiceMode === 'around_the_clock'
+        ? (options.aroundTheClockVariant ?? 'all_bull')
+        : undefined,
     fatBull: options.fatBull,
     maxRounds: getPracticeMaxRounds(options.practiceMode),
     players: options.players.map((name) => ({
@@ -303,17 +413,34 @@ export function applyPracticeDart(
 
     case 'around_the_clock': {
       if (hit.ring !== 'MISS') {
+        const variant = state.aroundTheClockVariant ?? 'all_bull'
+        const meta = getAroundTheClockVariantMeta(variant)
         const isBull = hit.ring === 'OUTER_BULL' || hit.ring === 'INNER_BULL'
-        if (player.clockTarget === 25 && isBull) {
+
+        if (player.clockTarget === 25 && meta.includesBull && isBull) {
           player.clockTarget = 26
           player.score += 1
+          addedPoints = 1
           hitMatched = true
           finishedImmediately = true
-        } else if (player.clockTarget <= 20 && hit.number === player.clockTarget) {
+        } else if (
+          player.clockTarget <= 20 &&
+          hit.number === player.clockTarget &&
+          doesHitMatchClockVariant(hit, variant)
+        ) {
           player.score += 1
-          player.clockTarget =
-            player.clockTarget === 20 ? 25 : player.clockTarget + 1
+          addedPoints = 1
           hitMatched = true
+          if (player.clockTarget === 20) {
+            if (meta.includesBull) {
+              player.clockTarget = 25
+            } else {
+              player.clockTarget = 26
+              finishedImmediately = true
+            }
+          } else {
+            player.clockTarget += 1
+          }
         }
       }
       break
