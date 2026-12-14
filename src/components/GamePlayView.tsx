@@ -21,6 +21,8 @@ import {
   User,
   Volume2,
   VolumeX,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -97,6 +99,15 @@ export interface TurnTransitionInfo {
   isSolo: boolean
 }
 
+export interface OnlineMatchHudInfo {
+  roomCode: string
+  localPlayerIndex: 0 | 1
+  isMyTurn: boolean
+  peerOnline: boolean
+  isHost: boolean
+  lockedNotice: string | null
+}
+
 interface GamePlayViewProps {
   match: MatchState
   playerAvatars?: Array<string | undefined>
@@ -119,6 +130,7 @@ interface GamePlayViewProps {
   onRematch: () => void
   onExitToLobby: () => void
   systemControls?: GameSystemControls
+  onlineHud?: OnlineMatchHudInfo | null
 }
 
 const CABINET_PLAYER_THEMES = [
@@ -1282,6 +1294,7 @@ export function GamePlayView({
   onRematch,
   onExitToLobby,
   systemControls,
+  onlineHud = null,
 }: GamePlayViewProps) {
   const [manualBoardOpen, setManualBoardOpen] = useState(false)
   const [optionsOpen, setOptionsOpen] = useState(false)
@@ -1448,6 +1461,41 @@ export function GamePlayView({
               <RoundHistoryRail leg={leg} />
             </div>
 
+            {/* Top-Center Compact Online 1v1 Turn & Peer Status Pill */}
+            {onlineHud && (
+              <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5">
+                <div
+                  className={`inline-flex items-center gap-2 rounded-full border px-4 py-1 text-xs sm:text-sm font-black tracking-wide shadow-lg backdrop-blur-sm ${
+                    !onlineHud.peerOnline
+                      ? 'border-rose-400/75 bg-rose-600/25 text-rose-100 animate-pulse'
+                      : onlineHud.isMyTurn
+                        ? 'border-emerald-400/75 bg-emerald-500/20 text-emerald-100'
+                        : 'border-blue-400/60 bg-black/80 text-blue-200'
+                  }`}
+                >
+                  {onlineHud.peerOnline ? (
+                    <Wifi className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <WifiOff className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span className="font-mono">{onlineHud.roomCode}</span>
+                  <span className="opacity-50">•</span>
+                  <span>
+                    {!onlineHud.peerOnline
+                      ? '對手斷線重連中…'
+                      : onlineHud.isMyTurn
+                        ? '輪到你投鏢'
+                        : '對手回合（本機靶鎖定）'}
+                  </span>
+                </div>
+                {onlineHud.lockedNotice && (
+                  <div className="rounded-full border border-amber-400/70 bg-amber-500/25 px-3.5 py-0.5 text-xs font-bold text-amber-100 shadow">
+                    {onlineHud.lockedNotice}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Top-Right OPTION + 3-Dart Slots */}
             <div className="absolute right-3 sm:right-4 top-3 sm:top-4 z-20 flex flex-col items-end gap-1.5">
               <button
@@ -1464,7 +1512,10 @@ export function GamePlayView({
                 darts={turnDarts}
                 fatBull={fatBull}
                 isCricket={leg.kind === 'cricket'}
-                canUndo={canUndo}
+                canUndo={
+                  canUndo &&
+                  (!onlineHud || onlineHud.isMyTurn || onlineHud.isHost)
+                }
                 onUndo={onUndo}
               />
             </div>
@@ -1499,14 +1550,19 @@ export function GamePlayView({
 
                 <button
                   type="button"
+                  disabled={Boolean(onlineHud && !onlineHud.isMyTurn)}
                   onClick={onNextPlayer}
-                  className={`relative overflow-hidden rounded-2xl border-2 px-5 sm:px-7 py-3 sm:py-3.5 text-base sm:text-lg font-black tracking-wide shadow-xl active:scale-95 transition flex items-center gap-2 ${
-                    waitingForChange
-                      ? 'border-amber-300 bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-amber-500/30'
-                      : 'border-white/25 bg-slate-900/90 text-white hover:border-cyan-400 hover:bg-slate-800'
+                  className={`relative overflow-hidden rounded-2xl border-2 px-5 sm:px-7 py-3 sm:py-3.5 text-base sm:text-lg font-black tracking-wide shadow-xl active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed transition flex items-center gap-2 ${
+                    onlineHud && !onlineHud.isMyTurn
+                      ? 'border-white/15 bg-black/75 text-slate-400'
+                      : waitingForChange
+                        ? 'border-amber-300 bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-amber-500/30'
+                        : 'border-white/25 bg-slate-900/90 text-white hover:border-cyan-400 hover:bg-slate-800'
                   }`}
                 >
-                  {countdownActive ? (
+                  {onlineHud && !onlineHud.isMyTurn ? (
+                    <span>等待對手投鏢…</span>
+                  ) : countdownActive ? (
                     <>
                       <Timer className="h-5 w-5 shrink-0" />
                       <span>
@@ -1518,7 +1574,9 @@ export function GamePlayView({
                   ) : (
                     <span>換下一位</span>
                   )}
-                  <ArrowRight className="h-5 w-5 shrink-0" />
+                  {(!onlineHud || onlineHud.isMyTurn) && (
+                    <ArrowRight className="h-5 w-5 shrink-0" />
+                  )}
 
                   {countdownActive && (
                     <span
@@ -1797,27 +1855,30 @@ export function GamePlayView({
 
             {/* Primary Match Actions */}
             <div className="grid grid-cols-1 gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setOptionsOpen(false)
-                  onRematch()
-                }}
-                className="flex items-center justify-center gap-2 rounded-2xl border border-cyan-500/40 bg-cyan-500/15 px-4 py-3 text-sm font-black text-cyan-200 hover:bg-cyan-500/25 transition"
-              >
-                <RotateCcw className="h-4 w-4" />
-                重新開始此局遊戲
-              </button>
+              {(!onlineHud || onlineHud.isHost) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOptionsOpen(false)
+                    onRematch()
+                  }}
+                  className="flex items-center justify-center gap-2 rounded-2xl border border-cyan-500/40 bg-cyan-500/15 px-4 py-3 text-sm font-black text-cyan-200 hover:bg-cyan-500/25 transition"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  重新開始此局遊戲
+                </button>
+              )}
 
               {leg && match.legWinnerIndex === null && (
                 <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
+                    disabled={Boolean(onlineHud && !onlineHud.isMyTurn)}
                     onClick={() => {
                       setOptionsOpen(false)
                       setManualBoardOpen(true)
                     }}
-                    className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-slate-700 bg-slate-950 px-2 py-2.5 text-xs font-bold text-slate-200 hover:border-cyan-400/50 hover:bg-slate-800 transition"
+                    className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-slate-700 bg-slate-950 px-2 py-2.5 text-xs font-bold text-slate-200 hover:border-cyan-400/50 hover:bg-slate-800 disabled:opacity-40 transition"
                   >
                     <Gamepad2 className="h-4 w-4 text-cyan-400" />
                     手動靶盤
@@ -1825,7 +1886,10 @@ export function GamePlayView({
 
                   <button
                     type="button"
-                    disabled={waitingForChange}
+                    disabled={
+                      waitingForChange ||
+                      Boolean(onlineHud && !onlineHud.isMyTurn)
+                    }
                     onClick={() => {
                       setOptionsOpen(false)
                       onThrowDart(createDartHit(0, 'MISS'))
@@ -1838,7 +1902,12 @@ export function GamePlayView({
 
                   <button
                     type="button"
-                    disabled={!canUndo}
+                    disabled={
+                      !canUndo ||
+                      Boolean(
+                        onlineHud && !onlineHud.isMyTurn && !onlineHud.isHost,
+                      )
+                    }
                     onClick={() => {
                       setOptionsOpen(false)
                       onUndo()
@@ -1860,7 +1929,7 @@ export function GamePlayView({
                 className="flex items-center justify-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/15 px-4 py-3 text-sm font-black text-rose-200 hover:bg-rose-500/25 transition"
               >
                 <LogOut className="h-4 w-4" />
-                返回遊戲大廳
+                {onlineHud ? '返回線上房間' : '返回遊戲大廳'}
               </button>
             </div>
 

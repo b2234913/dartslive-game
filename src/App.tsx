@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   Gamepad2,
+  Globe,
   Keyboard,
   Maximize2,
   Mic,
@@ -71,6 +72,7 @@ import { FirstThrowModal } from './components/FirstThrowModal'
 import { GameLobby } from './components/GameLobby'
 import {
   GamePlayView,
+  type OnlineMatchHudInfo,
   type TurnTransitionInfo,
 } from './components/GamePlayView'
 import { Hid200sKeymapEditor } from './components/Hid200sKeymapEditor'
@@ -79,7 +81,33 @@ import {
   MatchIntroSplash,
   type IntroSplashPlayer,
 } from './components/MatchIntroSplash'
+import { OnlineRoomView } from './components/OnlineRoomView'
 import { SoundSettingsModal } from './components/SoundSettingsModal'
+import { compressAvatarForSync } from './multiplayer/avatarSync'
+import {
+  buildOnlineMatchConfig,
+  canClientAdvanceTurnInMatch,
+  canClientThrowInMatch,
+  createActionId,
+  createClientId,
+  DEFAULT_ONLINE_CONFIG,
+  extractRoomCodeFromSearch,
+  formatRoomCode,
+  generateRoomCode,
+  normalizeRoomCode,
+  type MatchSyncEventKind,
+  type OnlineBoardKind,
+  type OnlineConfigSnapshot,
+  type OnlineMember,
+  type OnlineRole,
+  type RoomMessage,
+  type SyncedTurnTransition,
+} from './multiplayer/protocol'
+import {
+  SupabaseRoomClient,
+  type RoomConnectionStatus,
+  type RoomPresenceEntry,
+} from './multiplayer/supabaseRoom'
 import { evaluateRoundAward, type DartAward } from './game/awards'
 import { getCheckoutSuggestion } from './game/checkout'
 import {
@@ -170,7 +198,7 @@ interface LogEntry {
   message: string
 }
 
-type AppView = 'games' | 'records' | 'board'
+type AppView = 'games' | 'online' | 'records' | 'board'
 
 const TOTAL_SCORABLE_SEGMENTS = 82 // 20 * 4 + S-BULL + D-BULL
 const AUTO_ADVANCE_OPTIONS = [5, 8, 10, 3, 0] as const
@@ -205,7 +233,14 @@ function formatTime(ts: number): string {
 }
 
 export default function App() {
-  const [activeView, setActiveView] = useState<AppView>('games')
+  const [initialInviteRoomCode] = useState<string>(() =>
+    typeof window !== 'undefined'
+      ? (extractRoomCodeFromSearch(window.location.search) ?? '')
+      : '',
+  )
+  const [activeView, setActiveView] = useState<AppView>(() =>
+    initialInviteRoomCode ? 'online' : 'games',
+  )
 
   const [selectedMode, setSelectedMode] = useState<ConnectionMode>(() =>
     isWebBluetoothSupported() && isSecureContextForBluetooth()
@@ -544,6 +579,383 @@ export default function App() {
     ])
   }, [])
 
+  // --- Online 1v1 Multiplayer State & Refs (Supabase Realtime) ---
+  const onlineClientIdRef = useRef<string>(createClientId())
+  const onlineRoomClientRef = useRef<SupabaseRoomClient | null>(null)
+  const [onlineLocalName, setOnlineLocalName] = useState<string>(
+    () => loadRecordsStore().users[0]?.name ?? 'Player 1',
+  )
+  const [onlineLocalTracked, setOnlineLocalTracked] = useState<boolean>(
+    () => loadRecordsStore().users.length > 0,
+  )
+  const [onlineRoomCode, setOnlineRoomCode] = useState<string | null>(null)
+  const [onlineRole, setOnlineRole] = useState<OnlineRole | null>(null)
+  const [onlineStatus, setOnlineStatus] = useState<RoomConnectionStatus>('idle')
+  const [onlineStatusDetail, setOnlineStatusDetail] = useState<string | null>(
+    null,
+  )
+  const [onlineHost, setOnlineHost] = useState<OnlineMember | null>(null)
+  const [onlineGuest, setOnlineGuest] = useState<OnlineMember | null>(null)
+  const [onlineConfig, setOnlineConfig] = useState<OnlineConfigSnapshot>(() =>
+    DEFAULT_ONLINE_CONFIG(true),
+  )
+  const [onlineMatchActive, setOnlineMatchActive] = useState(false)
+  const [onlinePeerOnline, setOnlinePeerOnline] = useState(false)
+  const [onlineLockedNotice, setOnlineLockedNotice] = useState<string | null>(
+    null,
+  )
+
+  const onlineRoleRef = useRef<OnlineRole | null>(onlineRole)
+  const onlineRoomCodeRef = useRef<string | null>(onlineRoomCode)
+  const onlineHostRef = useRef<OnlineMember | null>(onlineHost)
+  const onlineGuestRef = useRef<OnlineMember | null>(onlineGuest)
+  const onlineConfigRef = useRef<OnlineConfigSnapshot>(onlineConfig)
+  const onlineMatchActiveRef = useRef<boolean>(onlineMatchActive)
+  const onlineLocalNameRef = useRef<string>(onlineLocalName)
+  const onlineLocalTrackedRef = useRef<boolean>(onlineLocalTracked)
+  const onlineHostSeqRef = useRef<number>(0)
+  const onlineLastAppliedSeqRef = useRef<number>(0)
+  const onlineProcessedActionsRef = useRef<Set<string>>(new Set())
+  const onlineLockedTimerRef = useRef<number | null>(null)
+  const onlineRemoteThrowHandlerRef = useRef<
+    ((hit: DartHit, source: ConnectionMode) => void) | null
+  >(null)
+  const onlineRemoteNextHandlerRef = useRef<(() => void) | null>(null)
+  const onlineRemoteUndoHandlerRef = useRef<(() => void) | null>(null)
+  const onlineRemoteNextLegHandlerRef = useRef<(() => void) | null>(null)
+  const onlineRemoteDeciderHandlerRef = useRef<
+    ((gameType: LegGameType, starterIndex: number) => void) | null
+  >(null)
+  const onlineRemoteRematchHandlerRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    onlineRoleRef.current = onlineRole
+  }, [onlineRole])
+  useEffect(() => {
+    onlineRoomCodeRef.current = onlineRoomCode
+  }, [onlineRoomCode])
+  useEffect(() => {
+    onlineHostRef.current = onlineHost
+  }, [onlineHost])
+  useEffect(() => {
+    onlineGuestRef.current = onlineGuest
+  }, [onlineGuest])
+  useEffect(() => {
+    onlineConfigRef.current = onlineConfig
+  }, [onlineConfig])
+  useEffect(() => {
+    onlineMatchActiveRef.current = onlineMatchActive
+  }, [onlineMatchActive])
+  useEffect(() => {
+    onlineLocalNameRef.current = onlineLocalName
+  }, [onlineLocalName])
+  useEffect(() => {
+    onlineLocalTrackedRef.current = onlineLocalTracked
+  }, [onlineLocalTracked])
+
+  const flashOnlineLockedNotice = useCallback((msg: string) => {
+    setOnlineLockedNotice(msg)
+    if (onlineLockedTimerRef.current !== null) {
+      window.clearTimeout(onlineLockedTimerRef.current)
+    }
+    onlineLockedTimerRef.current = window.setTimeout(() => {
+      setOnlineLockedNotice(null)
+      onlineLockedTimerRef.current = null
+    }, 2000)
+  }, [])
+
+  const broadcastHostMatchSync = useCallback(
+    (payload: {
+      match: MatchState
+      eventKind: MatchSyncEventKind
+      lastHit?: DartHit | null
+      lastAward?: DartAward | null
+      roundScore?: number
+      turnTransition?: SyncedTurnTransition | null
+    }) => {
+      if (onlineRoleRef.current !== 'host') return
+      const client = onlineRoomClientRef.current
+      if (!client) return
+      const nextSeq = ++onlineHostSeqRef.current
+      void client.send({
+        type: 'MATCH_SYNC',
+        seq: nextSeq,
+        match: payload.match,
+        eventKind: payload.eventKind,
+        lastHit: payload.lastHit ?? null,
+        lastAward: payload.lastAward ?? null,
+        roundScore: payload.roundScore,
+        turnTransition: payload.turnTransition ?? null,
+        hostAvatar: onlineHostRef.current?.avatarDataUrl,
+        guestAvatar: onlineGuestRef.current?.avatarDataUrl,
+      })
+    },
+    [],
+  )
+
+  const broadcastHostRoomState = useCallback(() => {
+    if (onlineRoleRef.current !== 'host') return
+    const client = onlineRoomClientRef.current
+    const code = onlineRoomCodeRef.current
+    const host = onlineHostRef.current
+    if (!client || !code || !host) return
+    void client.send({
+      type: 'ROOM_STATE',
+      roomCode: code,
+      host,
+      guest: onlineGuestRef.current,
+      config: onlineConfigRef.current,
+      hostSeq: onlineHostSeqRef.current,
+    })
+  }, [])
+
+  const applyRemoteMatchSync = useCallback(
+    (msg: Extract<RoomMessage, { type: 'MATCH_SYNC' }>) => {
+      if (onlineRoleRef.current !== 'guest') return
+      if (msg.eventKind === 'start' || msg.eventKind === 'rematch') {
+        onlineLastAppliedSeqRef.current = msg.seq
+      } else {
+        if (msg.seq <= onlineLastAppliedSeqRef.current) return
+        onlineLastAppliedSeqRef.current = msg.seq
+      }
+
+      const prevMatch = matchRef.current
+      const nextMatch = msg.match
+      matchRef.current = nextMatch
+      setMatch(nextMatch)
+      setFatBull(nextMatch.config.fatBull)
+      onlineMatchActiveRef.current = true
+      setOnlineMatchActive(true)
+      setActiveView('games')
+
+      if (msg.hostAvatar || msg.guestAvatar) {
+        if (msg.hostAvatar) {
+          setOnlineHost((h) => (h ? { ...h, avatarDataUrl: msg.hostAvatar } : h))
+        }
+        if (msg.guestAvatar) {
+          setOnlineGuest((g) => (g ? { ...g, avatarDataUrl: msg.guestAvatar } : g))
+        }
+      }
+
+      if (msg.eventKind === 'start' || msg.eventKind === 'rematch') {
+        initSpeechVoices()
+        setUndoStack([])
+        setActiveAward(null)
+        dismissTurnTransition()
+        setLastEvent(null)
+        if (nextMatch.activeLeg) {
+          triggerMatchIntroSplash(nextMatch)
+        }
+        return
+      }
+
+      if (msg.eventKind === 'next_leg' || msg.eventKind === 'decider') {
+        setUndoStack([])
+        setActiveAward(null)
+        dismissTurnTransition()
+        setLastEvent(null)
+        setBullOffHits([])
+        if (nextMatch.activeLeg) {
+          triggerMatchIntroSplash(nextMatch)
+        }
+        return
+      }
+
+      if (msg.eventKind === 'undo') {
+        dismissTurnTransition()
+        setActiveAward(null)
+        return
+      }
+
+      if (msg.eventKind === 'throw' && msg.lastHit) {
+        dismissIntroSplash()
+        dismissTurnTransition()
+        setLastEvent({
+          type: 'HIT',
+          hit: msg.lastHit,
+          source: 'mock',
+          timestamp: Date.now(),
+        })
+        setHitPulseKey((k) => k + 1)
+
+        if (soundEnabledRef.current) {
+          playHitSound(msg.lastHit)
+        }
+
+        if (nextMatch.activeLeg?.kind === 'party') {
+          if (nextMatch.activeLeg.triggeredBoom) {
+            if (soundEnabledRef.current) playExplosionSound()
+            if (voiceEnabledRef.current) speakEnglish('Boom!')
+            return
+          }
+          if (nextMatch.activeLeg.triggeredWallBomb && soundEnabledRef.current) {
+            playExplosionSound()
+            if (nextMatch.activeLeg.lastCollapsedBrickIds.length > 0) {
+              playBrickCollapseSound(
+                nextMatch.activeLeg.lastCollapsedBrickIds.length,
+              )
+            }
+          } else if (
+            nextMatch.activeLeg.triggeredSmash &&
+            soundEnabledRef.current
+          ) {
+            playBrickSmashSound()
+            if (
+              nextMatch.activeLeg.partyMode === 'brick_breaker' &&
+              nextMatch.activeLeg.lastCollapsedBrickIds.length > 0
+            ) {
+              playBrickCollapseSound(
+                nextMatch.activeLeg.lastCollapsedBrickIds.length,
+              )
+            }
+          }
+        }
+
+        const busted =
+          nextMatch.activeLeg?.kind === '01' && nextMatch.activeLeg.turnBusted
+        if (busted) {
+          if (soundEnabledRef.current) playBustSound()
+          announceBust(voiceEnabledRef.current)
+          return
+        }
+
+        if (
+          nextMatch.legWinnerIndex !== null &&
+          prevMatch?.legWinnerIndex === null &&
+          nextMatch.activeLeg
+        ) {
+          // Guest persists ONLY their own slot (index 1) into their local user records
+          const completedLeg = nextMatch.activeLeg
+          const guestTracked = onlineLocalTrackedRef.current
+          if (guestTracked) {
+            updateRecordsStore((prev) =>
+              appendCompletedLegRecords(prev, completedLeg, new Date(), [
+                false,
+                true,
+              ]),
+            )
+          }
+          if (soundEnabledRef.current) playVictorySound()
+          announceGameShot(
+            nextMatch.matchWinnerIndex !== null,
+            voiceEnabledRef.current,
+          )
+          return
+        }
+
+        if (nextMatch.activeLeg?.waitingForChange) {
+          const isZeroOne = nextMatch.activeLeg.kind === '01'
+          if (msg.lastAward) {
+            showAwardBanner(
+              msg.lastAward,
+              isZeroOne ? msg.roundScore : undefined,
+            )
+            if (soundEnabledRef.current) {
+              playAwardFanfare(msg.lastAward.tier)
+            }
+            announceRoundResult(
+              msg.roundScore ?? 0,
+              msg.lastAward,
+              voiceEnabledRef.current,
+            )
+          } else if (isZeroOne && msg.roundScore !== undefined) {
+            if (soundEnabledRef.current) {
+              playRoundMoodStinger(msg.roundScore)
+            }
+            announceRoundResult(msg.roundScore, null, voiceEnabledRef.current)
+          }
+        }
+        return
+      }
+
+      if (msg.eventKind === 'advance') {
+        setActiveAward(null)
+        setLastEvent(null)
+
+        if (
+          nextMatch.legWinnerIndex !== null &&
+          prevMatch?.legWinnerIndex === null &&
+          nextMatch.activeLeg
+        ) {
+          const completedLeg = nextMatch.activeLeg
+          if (onlineLocalTrackedRef.current) {
+            updateRecordsStore((prev) =>
+              appendCompletedLegRecords(prev, completedLeg, new Date(), [
+                false,
+                true,
+              ]),
+            )
+          }
+          dismissTurnTransition()
+          if (soundEnabledRef.current) playVictorySound()
+          announceGameShot(
+            nextMatch.matchWinnerIndex !== null,
+            voiceEnabledRef.current,
+          )
+          return
+        }
+
+        if (msg.turnTransition && nextMatch.activeLeg) {
+          const tt = msg.turnTransition
+          const avatarUrl =
+            tt.playerIndex === 0
+              ? onlineHostRef.current?.avatarDataUrl
+              : onlineGuestRef.current?.avatarDataUrl
+          if (soundEnabledRef.current) {
+            if (tt.isFinalRound) {
+              playFinalRoundSound()
+            } else {
+              playChangeSound()
+            }
+          }
+          showTurnTransition({
+            key: Date.now(),
+            playerIndex: tt.playerIndex,
+            playerName: tt.playerName,
+            avatarDataUrl: avatarUrl,
+            round: tt.round,
+            maxRounds: tt.maxRounds,
+            isFinalRound: tt.isFinalRound,
+            isSolo: false,
+          })
+
+          if (requireAnnounceTimerRef.current !== null) {
+            window.clearTimeout(requireAnnounceTimerRef.current)
+            requireAnnounceTimerRef.current = null
+          }
+          if (nextMatch.activeLeg.kind === '01') {
+            const nextP = nextMatch.activeLeg.players[tt.playerIndex]
+            const route =
+              nextP && nextP.hasEntered
+                ? getCheckoutSuggestion(
+                    nextP.score,
+                    3,
+                    nextMatch.activeLeg.outRule,
+                    nextMatch.activeLeg.fatBull,
+                  )
+                : null
+            if (route) {
+              const reqScore = nextP.score
+              const delayMs = tt.isFinalRound ? 980 : 420
+              requireAnnounceTimerRef.current = window.setTimeout(() => {
+                requireAnnounceTimerRef.current = null
+                announceYouRequire(reqScore, voiceEnabledRef.current)
+              }, delayMs)
+            }
+          }
+        }
+      }
+    },
+    [
+      dismissIntroSplash,
+      dismissTurnTransition,
+      showAwardBanner,
+      showTurnTransition,
+      triggerMatchIntroSplash,
+      updateRecordsStore,
+    ],
+  )
+
   // --- Match Actions ---
   const launchMatchNow = useCallback(
     (config: GameConfig) => {
@@ -623,14 +1035,42 @@ export default function App() {
   )
 
   const applyDartToActiveMatch = useCallback(
-    (hit: DartHit, rawHex?: string, source: ConnectionMode = 'mock') => {
-      dismissIntroSplash()
-      dismissTurnTransition()
+    (
+      hit: DartHit,
+      rawHex?: string,
+      source: ConnectionMode = 'mock',
+      fromRemoteGuest = false,
+    ) => {
       const current = matchRef.current
       if (!current || !current.activeLeg) return
       if (current.legWinnerIndex !== null || current.matchWinnerIndex !== null) {
         return
       }
+
+      // Online 1v1 turn-gating: prevent non-active player's physical/virtual dartboard from throwing
+      if (onlineMatchActiveRef.current && !fromRemoteGuest) {
+        const localIdx: 0 | 1 = onlineRoleRef.current === 'host' ? 0 : 1
+        if (!canClientThrowInMatch(current, localIdx)) {
+          flashOnlineLockedNotice('現在是對手回合，本機靶暫時鎖定')
+          appendLog(
+            `[ONLINE] 非你回合，已忽略本機感應 ${hit.label}`,
+          )
+          return
+        }
+        if (onlineRoleRef.current === 'guest') {
+          void onlineRoomClientRef.current?.send({
+            type: 'ACTION_THROW',
+            clientId: onlineClientIdRef.current,
+            actionId: createActionId(),
+            hit,
+          })
+          return
+        }
+      }
+
+      dismissIntroSplash()
+      dismissTurnTransition()
+
       if (current.activeLeg.waitingForChange) {
         appendLog(
           `[GAME] 本輪已結束（等待按 CHANGE 換人），忽略誤觸 ${hit.label}`,
@@ -642,6 +1082,16 @@ export default function App() {
       setUndoStack((prev) => [...prev.slice(-39), current])
       matchRef.current = nextMatch
       setMatch(nextMatch)
+
+      if (onlineMatchActiveRef.current && onlineRoleRef.current === 'host') {
+        broadcastHostMatchSync({
+          match: nextMatch,
+          eventKind: 'throw',
+          lastHit: hit,
+          lastAward: effect.roundAward,
+          roundScore: effect.roundTotal,
+        })
+      }
 
       setLastEvent({
         type: 'HIT',
@@ -778,144 +1228,231 @@ export default function App() {
     },
     [
       appendLog,
+      broadcastHostMatchSync,
       dismissIntroSplash,
       dismissTurnTransition,
+      flashOnlineLockedNotice,
       getPlayerSoundProfile,
       showAwardBanner,
       updateRecordsStore,
     ],
   )
 
-  const handleMatchNextPlayer = useCallback(() => {
-    const current = matchRef.current
-    if (!current) return
-
-    // Pressing physical CHANGE after winning a leg advances straight to the next leg!
-    if (current.legWinnerIndex !== null && current.matchWinnerIndex === null) {
-      if (soundEnabledRef.current) {
-        playChangeSound()
-      }
-      const next = startNextLeg(current)
-      matchRef.current = next
-      setMatch(next)
-      setUndoStack([])
-      setActiveAward(null)
-      dismissTurnTransition()
-      setLastEvent(null)
-      if (next.activeLeg) {
-        triggerMatchIntroSplash(next)
-      }
-      return
-    }
-
-    if (!current.activeLeg || current.matchWinnerIndex !== null) return
-
-    const next = advanceMatchTurn(current)
-    // If max rounds ended the leg on this turn change, persist daily records too
-    if (
-      next.legWinnerIndex !== null &&
-      current.legWinnerIndex === null &&
-      next.activeLeg
-    ) {
-      const completedLeg = next.activeLeg
-      const trackedFlags = next.config.playerTracked
-      updateRecordsStore((prev) =>
-        appendCompletedLegRecords(prev, completedLeg, new Date(), trackedFlags),
-      )
-      dismissTurnTransition()
-      if (soundEnabledRef.current) {
-        playVictorySound()
-      }
-      announceGameShot(next.matchWinnerIndex !== null, voiceEnabledRef.current)
-    } else if (next.activeLeg) {
-      const nextLeg = next.activeLeg
-      const nextIdx = nextLeg.currentPlayerIndex
-      const nextPlayerName = nextLeg.players[nextIdx]?.name ?? ''
-      const nextTracked = next.config.playerTracked?.[nextIdx] !== false
-      const nextSound = getPlayerSoundProfile(nextPlayerName, nextTracked)
-      const nextAvatar = nextTracked
-        ? findUserProfileByName(recordsStoreRef.current.users, nextPlayerName)
-            ?.avatarDataUrl
-        : undefined
-      const isFinalRound =
-        nextLeg.maxRounds > 0 && nextLeg.round === nextLeg.maxRounds
-
-      if (soundEnabledRef.current) {
-        if (isFinalRound) {
-          // Play distinct ~1s Final Round alert SFX when the last round begins
-          playFinalRoundSound()
-        } else {
-          playChangeSound(nextSound)
-        }
-      }
-
-      showTurnTransition({
-        key: Date.now(),
-        playerIndex: nextIdx,
-        playerName: nextPlayerName,
-        avatarDataUrl: nextAvatar,
-        round: nextLeg.round,
-        maxRounds: nextLeg.maxRounds,
-        isFinalRound,
-        isSolo: nextLeg.players.length === 1,
-      })
-
-      // Pro darts referee callout: when a 01 player starts their turn within checkout range,
-      // announce "You require <score>" in English right after the turn-change sound!
-      if (requireAnnounceTimerRef.current !== null) {
-        window.clearTimeout(requireAnnounceTimerRef.current)
-        requireAnnounceTimerRef.current = null
-      }
-      if (nextLeg.kind === '01') {
-        const nextZeroOnePlayer = nextLeg.players[nextIdx]
-        const checkoutRoute =
-          nextZeroOnePlayer && nextZeroOnePlayer.hasEntered
-            ? getCheckoutSuggestion(
-                nextZeroOnePlayer.score,
-                3,
-                nextLeg.outRule,
-                nextLeg.fatBull,
-              )
-            : null
-        if (checkoutRoute) {
-          const requireScore = nextZeroOnePlayer.score
-          const delayMs = isFinalRound ? 980 : 420
-          requireAnnounceTimerRef.current = window.setTimeout(() => {
-            requireAnnounceTimerRef.current = null
-            announceYouRequire(requireScore, voiceEnabledRef.current)
-          }, delayMs)
-        }
-      }
-    }
-    setUndoStack((prev) => [...prev.slice(-39), current])
-    matchRef.current = next
-    setMatch(next)
-    setActiveAward(null)
-    setLastEvent(null)
-  }, [
-    dismissTurnTransition,
-    getPlayerSoundProfile,
-    showTurnTransition,
-    triggerMatchIntroSplash,
-    updateRecordsStore,
-  ])
-
-  const handleMatchUndo = useCallback(() => {
-    dismissTurnTransition()
-    setUndoStack((prev) => {
-      if (prev.length === 0) return prev
-      const previousState = prev[prev.length - 1]
-      matchRef.current = previousState
-      setMatch(previousState)
-      setActiveAward(null)
-      return prev.slice(0, -1)
-    })
-  }, [dismissTurnTransition])
-
-  const handleStartNextLeg = useCallback(
-    (chosenType?: LegGameType) => {
+  const handleMatchNextPlayer = useCallback(
+    (fromRemoteGuest = false) => {
       const current = matchRef.current
       if (!current) return
+
+      if (onlineMatchActiveRef.current && !fromRemoteGuest) {
+        const localIdx: 0 | 1 = onlineRoleRef.current === 'host' ? 0 : 1
+        // Allow advancing to next leg after leg win
+        if (current.legWinnerIndex !== null && current.matchWinnerIndex === null) {
+          if (onlineRoleRef.current === 'guest') {
+            void onlineRoomClientRef.current?.send({
+              type: 'ACTION_NEXT_LEG',
+              clientId: onlineClientIdRef.current,
+            })
+            return
+          }
+        } else if (!canClientAdvanceTurnInMatch(current, localIdx)) {
+          flashOnlineLockedNotice('等待對手完成回合並換輪')
+          return
+        } else if (onlineRoleRef.current === 'guest') {
+          void onlineRoomClientRef.current?.send({
+            type: 'ACTION_NEXT_TURN',
+            clientId: onlineClientIdRef.current,
+            actionId: createActionId(),
+          })
+          return
+        }
+      }
+
+      // Pressing physical CHANGE after winning a leg advances straight to the next leg!
+      if (current.legWinnerIndex !== null && current.matchWinnerIndex === null) {
+        if (soundEnabledRef.current) {
+          playChangeSound()
+        }
+        const next = startNextLeg(current)
+        matchRef.current = next
+        setMatch(next)
+        setUndoStack([])
+        setActiveAward(null)
+        dismissTurnTransition()
+        setLastEvent(null)
+        if (onlineMatchActiveRef.current && onlineRoleRef.current === 'host') {
+          broadcastHostMatchSync({ match: next, eventKind: 'next_leg' })
+        }
+        if (next.activeLeg) {
+          triggerMatchIntroSplash(next)
+        }
+        return
+      }
+
+      if (!current.activeLeg || current.matchWinnerIndex !== null) return
+
+      const next = advanceMatchTurn(current)
+      let syncedTransition: SyncedTurnTransition | null = null
+      // If max rounds ended the leg on this turn change, persist daily records too
+      if (
+        next.legWinnerIndex !== null &&
+        current.legWinnerIndex === null &&
+        next.activeLeg
+      ) {
+        const completedLeg = next.activeLeg
+        const trackedFlags = next.config.playerTracked
+        updateRecordsStore((prev) =>
+          appendCompletedLegRecords(prev, completedLeg, new Date(), trackedFlags),
+        )
+        dismissTurnTransition()
+        if (soundEnabledRef.current) {
+          playVictorySound()
+        }
+        announceGameShot(next.matchWinnerIndex !== null, voiceEnabledRef.current)
+      } else if (next.activeLeg) {
+        const nextLeg = next.activeLeg
+        const nextIdx = nextLeg.currentPlayerIndex
+        const nextPlayerName = nextLeg.players[nextIdx]?.name ?? ''
+        const nextTracked = next.config.playerTracked?.[nextIdx] !== false
+        const nextSound = getPlayerSoundProfile(nextPlayerName, nextTracked)
+        const nextAvatar = onlineMatchActiveRef.current
+          ? nextIdx === 0
+            ? onlineHostRef.current?.avatarDataUrl
+            : onlineGuestRef.current?.avatarDataUrl
+          : nextTracked
+            ? findUserProfileByName(recordsStoreRef.current.users, nextPlayerName)
+                ?.avatarDataUrl
+            : undefined
+        const isFinalRound =
+          nextLeg.maxRounds > 0 && nextLeg.round === nextLeg.maxRounds
+
+        syncedTransition = {
+          playerIndex: nextIdx,
+          playerName: nextPlayerName,
+          round: nextLeg.round,
+          maxRounds: nextLeg.maxRounds,
+          isFinalRound,
+        }
+
+        if (soundEnabledRef.current) {
+          if (isFinalRound) {
+            // Play distinct ~1s Final Round alert SFX when the last round begins
+            playFinalRoundSound()
+          } else {
+            playChangeSound(nextSound)
+          }
+        }
+
+        showTurnTransition({
+          key: Date.now(),
+          playerIndex: nextIdx,
+          playerName: nextPlayerName,
+          avatarDataUrl: nextAvatar,
+          round: nextLeg.round,
+          maxRounds: nextLeg.maxRounds,
+          isFinalRound,
+          isSolo: nextLeg.players.length === 1,
+        })
+
+        // Pro darts referee callout: when a 01 player starts their turn within checkout range,
+        // announce "You require <score>" in English right after the turn-change sound!
+        if (requireAnnounceTimerRef.current !== null) {
+          window.clearTimeout(requireAnnounceTimerRef.current)
+          requireAnnounceTimerRef.current = null
+        }
+        if (nextLeg.kind === '01') {
+          const nextZeroOnePlayer = nextLeg.players[nextIdx]
+          const checkoutRoute =
+            nextZeroOnePlayer && nextZeroOnePlayer.hasEntered
+              ? getCheckoutSuggestion(
+                  nextZeroOnePlayer.score,
+                  3,
+                  nextLeg.outRule,
+                  nextLeg.fatBull,
+                )
+              : null
+          if (checkoutRoute) {
+            const requireScore = nextZeroOnePlayer.score
+            const delayMs = isFinalRound ? 980 : 420
+            requireAnnounceTimerRef.current = window.setTimeout(() => {
+              requireAnnounceTimerRef.current = null
+              announceYouRequire(requireScore, voiceEnabledRef.current)
+            }, delayMs)
+          }
+        }
+      }
+      setUndoStack((prev) => [...prev.slice(-39), current])
+      matchRef.current = next
+      setMatch(next)
+      setActiveAward(null)
+      setLastEvent(null)
+
+      if (onlineMatchActiveRef.current && onlineRoleRef.current === 'host') {
+        broadcastHostMatchSync({
+          match: next,
+          eventKind: 'advance',
+          turnTransition: syncedTransition,
+        })
+      }
+    },
+    [
+      broadcastHostMatchSync,
+      dismissTurnTransition,
+      flashOnlineLockedNotice,
+      getPlayerSoundProfile,
+      showTurnTransition,
+      triggerMatchIntroSplash,
+      updateRecordsStore,
+    ],
+  )
+
+  const handleMatchUndo = useCallback(
+    (fromRemoteGuest = false) => {
+      if (onlineMatchActiveRef.current && !fromRemoteGuest) {
+        if (onlineRoleRef.current === 'guest') {
+          const current = matchRef.current
+          if (!canClientAdvanceTurnInMatch(current, 1)) {
+            flashOnlineLockedNotice('僅可在自己回合悔鏢')
+            return
+          }
+          void onlineRoomClientRef.current?.send({
+            type: 'ACTION_UNDO',
+            clientId: onlineClientIdRef.current,
+            actionId: createActionId(),
+          })
+          return
+        }
+      }
+      dismissTurnTransition()
+      setUndoStack((prev) => {
+        if (prev.length === 0) return prev
+        const previousState = prev[prev.length - 1]
+        matchRef.current = previousState
+        setMatch(previousState)
+        setActiveAward(null)
+        if (onlineMatchActiveRef.current && onlineRoleRef.current === 'host') {
+          broadcastHostMatchSync({ match: previousState, eventKind: 'undo' })
+        }
+        return prev.slice(0, -1)
+      })
+    },
+    [broadcastHostMatchSync, dismissTurnTransition, flashOnlineLockedNotice],
+  )
+
+  const handleStartNextLeg = useCallback(
+    (chosenType?: LegGameType, fromRemoteGuest = false) => {
+      const current = matchRef.current
+      if (!current) return
+      if (
+        onlineMatchActiveRef.current &&
+        onlineRoleRef.current === 'guest' &&
+        !fromRemoteGuest
+      ) {
+        void onlineRoomClientRef.current?.send({
+          type: 'ACTION_NEXT_LEG',
+          clientId: onlineClientIdRef.current,
+        })
+        return
+      }
       const next = startNextLeg(current, chosenType)
       matchRef.current = next
       setMatch(next)
@@ -923,17 +1460,37 @@ export default function App() {
       setActiveAward(null)
       setLastEvent(null)
       setBullOffHits([])
+      if (onlineMatchActiveRef.current && onlineRoleRef.current === 'host') {
+        broadcastHostMatchSync({ match: next, eventKind: 'next_leg' })
+      }
       if (next.activeLeg) {
         triggerMatchIntroSplash(next)
       }
     },
-    [triggerMatchIntroSplash],
+    [broadcastHostMatchSync, triggerMatchIntroSplash],
   )
 
   const handleSelectDeciderGame = useCallback(
-    (gameType: LegGameType, starterIndex: number) => {
+    (
+      gameType: LegGameType,
+      starterIndex: number,
+      fromRemoteGuest = false,
+    ) => {
       const current = matchRef.current
       if (!current) return
+      if (
+        onlineMatchActiveRef.current &&
+        onlineRoleRef.current === 'guest' &&
+        !fromRemoteGuest
+      ) {
+        void onlineRoomClientRef.current?.send({
+          type: 'ACTION_DECIDER_CHOICE',
+          clientId: onlineClientIdRef.current,
+          gameType,
+          starterIndex,
+        })
+        return
+      }
       const next = selectDeciderLegGame(current, gameType, starterIndex)
       matchRef.current = next
       setMatch(next)
@@ -941,18 +1498,62 @@ export default function App() {
       setActiveAward(null)
       setLastEvent(null)
       setBullOffHits([])
+      if (onlineMatchActiveRef.current && onlineRoleRef.current === 'host') {
+        broadcastHostMatchSync({ match: next, eventKind: 'decider' })
+      }
       triggerMatchIntroSplash(next)
     },
-    [triggerMatchIntroSplash],
+    [broadcastHostMatchSync, triggerMatchIntroSplash],
   )
 
-  const handleRematch = useCallback(() => {
-    const current = matchRef.current
-    if (!current) return
-    launchMatchNow(current.config)
-  }, [launchMatchNow])
+  const handleRematch = useCallback(
+    (fromRemoteGuest = false) => {
+      const current = matchRef.current
+      if (!current) return
+      if (onlineMatchActiveRef.current) {
+        if (onlineRoleRef.current === 'guest' && !fromRemoteGuest) {
+          void onlineRoomClientRef.current?.send({
+            type: 'ACTION_REMATCH',
+            clientId: onlineClientIdRef.current,
+          })
+          return
+        }
+        const nextMatch = createMatchState(current.config)
+        matchRef.current = nextMatch
+        setMatch(nextMatch)
+        setUndoStack([])
+        setActiveAward(null)
+        dismissTurnTransition()
+        setLastEvent(null)
+        setActiveView('games')
+        broadcastHostMatchSync({ match: nextMatch, eventKind: 'rematch' })
+        if (nextMatch.activeLeg) {
+          triggerMatchIntroSplash(nextMatch)
+        }
+        return
+      }
+      launchMatchNow(current.config)
+    },
+    [
+      broadcastHostMatchSync,
+      dismissTurnTransition,
+      launchMatchNow,
+      triggerMatchIntroSplash,
+    ],
+  )
 
   const handleExitToLobby = useCallback(() => {
+    const wasOnline = onlineMatchActiveRef.current
+    if (wasOnline) {
+      void onlineRoomClientRef.current?.send({
+        type: 'MATCH_EXIT',
+        clientId: onlineClientIdRef.current,
+        reason: `${onlineLocalNameRef.current} 返回線上房間`,
+      })
+      onlineMatchActiveRef.current = false
+      setOnlineMatchActive(false)
+      setActiveView('online')
+    }
     dismissTurnTransition()
     matchRef.current = null
     setMatch(null)
@@ -960,6 +1561,34 @@ export default function App() {
     setActiveAward(null)
     setLastEvent(null)
   }, [dismissTurnTransition])
+
+  useEffect(() => {
+    onlineRemoteThrowHandlerRef.current = (hit, source) => {
+      applyDartToActiveMatch(hit, undefined, source, true)
+    }
+    onlineRemoteNextHandlerRef.current = () => {
+      handleMatchNextPlayer(true)
+    }
+    onlineRemoteUndoHandlerRef.current = () => {
+      handleMatchUndo(true)
+    }
+    onlineRemoteNextLegHandlerRef.current = () => {
+      handleStartNextLeg(undefined, true)
+    }
+    onlineRemoteDeciderHandlerRef.current = (gameType, starterIndex) => {
+      handleSelectDeciderGame(gameType, starterIndex, true)
+    }
+    onlineRemoteRematchHandlerRef.current = () => {
+      handleRematch(true)
+    }
+  }, [
+    applyDartToActiveMatch,
+    handleMatchNextPlayer,
+    handleMatchUndo,
+    handleRematch,
+    handleSelectDeciderGame,
+    handleStartNextLeg,
+  ])
 
   // --- Unified Board Event Router (BLE / Mock) ---
   const handleBoardEvent = useCallback(
@@ -1661,12 +2290,17 @@ export default function App() {
   }
 
   // Auto-advance countdown when 3 darts are thrown (or BUST) in Game or Free Practice
+  // In Online 1v1 mode, ONLY the player whose turn just ended runs the countdown!
+  const isMyOnlineTurnToAdvance =
+    !onlineMatchActive ||
+    canClientAdvanceTurnInMatch(match, onlineRole === 'host' ? 0 : 1)
   const isGameWaitingChange = Boolean(
     activeView === 'games' &&
       match &&
       match.legWinnerIndex === null &&
       match.matchWinnerIndex === null &&
-      match.activeLeg?.waitingForChange,
+      match.activeLeg?.waitingForChange &&
+      isMyOnlineTurnToAdvance,
   )
   const isPracticeWaitingChange = Boolean(
     activeView === 'board' && roundDarts.length >= 3,
@@ -1742,13 +2376,511 @@ export default function App() {
 
   const isInActiveGame = activeView === 'games' && match !== null
 
+  // --- Online 1v1 Local Board Info + Room Lifecycle Handlers ---
+  const onlineLocalBoardKind: OnlineBoardKind =
+    selectedMode === 'bluetooth'
+      ? 'ble'
+      : selectedMode === 'hid200s'
+        ? 'hid200s'
+        : 'mock'
+  const onlineLocalBoardConnected =
+    selectedMode === 'bluetooth'
+      ? connection.status === 'connected'
+      : selectedMode === 'hid200s'
+        ? Object.keys(hidKeymap).length > 0
+        : true
+  const onlineLocalProfile = useMemo(
+    () =>
+      onlineLocalTracked
+        ? findUserProfileByName(recordsStore.users, onlineLocalName)
+        : undefined,
+    [onlineLocalTracked, recordsStore.users, onlineLocalName],
+  )
+  const onlineLocalLiveStats = useMemo(
+    () =>
+      onlineLocalTracked
+        ? computeUserLiveRating(
+            recordsStore.records,
+            onlineLocalName,
+            ratingStatsMode,
+          )
+        : null,
+    [onlineLocalTracked, recordsStore.records, onlineLocalName, ratingStatsMode],
+  )
+
+  const buildLocalOnlineMember = useCallback(
+    async (role: OnlineRole, ready: boolean): Promise<OnlineMember> => {
+      const compressedAvatar = await compressAvatarForSync(
+        onlineLocalProfile?.avatarDataUrl,
+      )
+      return {
+        clientId: onlineClientIdRef.current,
+        role,
+        name: onlineLocalNameRef.current.trim() || (role === 'host' ? 'Player 1' : 'Player 2'),
+        avatarDataUrl: compressedAvatar,
+        rating: onlineLocalLiveStats?.rating ?? null,
+        boardKind: onlineLocalBoardKind,
+        boardConnected: onlineLocalBoardConnected,
+        ready,
+        online: true,
+      }
+    },
+    [
+      onlineLocalProfile?.avatarDataUrl,
+      onlineLocalLiveStats?.rating,
+      onlineLocalBoardKind,
+      onlineLocalBoardConnected,
+    ],
+  )
+
+  const handleOnlineRoomMessage = useCallback(
+    (msg: RoomMessage) => {
+      const role = onlineRoleRef.current
+      if (!role) return
+
+      if (role === 'host') {
+        switch (msg.type) {
+          case 'GUEST_HELLO': {
+            const existing = onlineGuestRef.current
+            if (
+              existing &&
+              existing.online &&
+              existing.clientId !== msg.member.clientId
+            ) {
+              void onlineRoomClientRef.current?.send({
+                type: 'ROOM_FULL',
+                targetClientId: msg.member.clientId,
+                reason: '此 1v1 房間已滿（已有 2 位玩家）',
+              })
+              return
+            }
+            const nextGuest: OnlineMember = { ...msg.member, role: 'guest', online: true }
+            onlineGuestRef.current = nextGuest
+            setOnlineGuest(nextGuest)
+            setOnlinePeerOnline(true)
+            setOnlineStatusDetail(`${nextGuest.name} 已加入房間！`)
+            broadcastHostRoomState()
+            if (onlineMatchActiveRef.current && matchRef.current) {
+              broadcastHostMatchSync({
+                match: matchRef.current,
+                eventKind: 'snapshot',
+              })
+            }
+            return
+          }
+          case 'SYNC_REQUEST': {
+            broadcastHostRoomState()
+            if (onlineMatchActiveRef.current && matchRef.current) {
+              broadcastHostMatchSync({
+                match: matchRef.current,
+                eventKind: 'snapshot',
+              })
+            }
+            return
+          }
+          case 'ACTION_THROW': {
+            if (msg.clientId !== onlineGuestRef.current?.clientId) return
+            if (onlineProcessedActionsRef.current.has(msg.actionId)) return
+            onlineProcessedActionsRef.current.add(msg.actionId)
+            if (onlineProcessedActionsRef.current.size > 200) {
+              onlineProcessedActionsRef.current.clear()
+            }
+            if (!canClientThrowInMatch(matchRef.current, 1)) return
+            onlineRemoteThrowHandlerRef.current?.(msg.hit, 'mock')
+            return
+          }
+          case 'ACTION_NEXT_TURN': {
+            if (msg.clientId !== onlineGuestRef.current?.clientId) return
+            if (onlineProcessedActionsRef.current.has(msg.actionId)) return
+            onlineProcessedActionsRef.current.add(msg.actionId)
+            if (!canClientAdvanceTurnInMatch(matchRef.current, 1)) return
+            onlineRemoteNextHandlerRef.current?.()
+            return
+          }
+          case 'ACTION_UNDO': {
+            if (msg.clientId !== onlineGuestRef.current?.clientId) return
+            if (onlineProcessedActionsRef.current.has(msg.actionId)) return
+            onlineProcessedActionsRef.current.add(msg.actionId)
+            if (!canClientAdvanceTurnInMatch(matchRef.current, 1)) return
+            onlineRemoteUndoHandlerRef.current?.()
+            return
+          }
+          case 'ACTION_NEXT_LEG': {
+            if (msg.clientId !== onlineGuestRef.current?.clientId) return
+            onlineRemoteNextLegHandlerRef.current?.()
+            return
+          }
+          case 'ACTION_DECIDER_CHOICE': {
+            if (msg.clientId !== onlineGuestRef.current?.clientId) return
+            onlineRemoteDeciderHandlerRef.current?.(
+              msg.gameType,
+              msg.starterIndex,
+            )
+            return
+          }
+          case 'ACTION_REMATCH': {
+            if (msg.clientId !== onlineGuestRef.current?.clientId) return
+            onlineRemoteRematchHandlerRef.current?.()
+            return
+          }
+          case 'MATCH_EXIT': {
+            onlineMatchActiveRef.current = false
+            setOnlineMatchActive(false)
+            matchRef.current = null
+            setMatch(null)
+            setActiveView('online')
+            setOnlineStatusDetail(msg.reason)
+            return
+          }
+        }
+        return
+      }
+
+      // Guest message handlers
+      switch (msg.type) {
+        case 'ROOM_STATE': {
+          onlineHostRef.current = msg.host
+          setOnlineHost(msg.host)
+          setOnlinePeerOnline(msg.host.online)
+          if (msg.guest && msg.guest.clientId === onlineClientIdRef.current) {
+            onlineGuestRef.current = msg.guest
+            setOnlineGuest(msg.guest)
+          }
+          onlineConfigRef.current = msg.config
+          setOnlineConfig(msg.config)
+          return
+        }
+        case 'ROOM_FULL': {
+          if (msg.targetClientId === onlineClientIdRef.current) {
+            setOnlineStatus('error')
+            setOnlineStatusDetail(msg.reason)
+            void onlineRoomClientRef.current?.disconnect()
+            setOnlineRoomCode(null)
+            setOnlineRole(null)
+          }
+          return
+        }
+        case 'MATCH_SYNC': {
+          applyRemoteMatchSync(msg)
+          return
+        }
+        case 'MATCH_EXIT': {
+          onlineMatchActiveRef.current = false
+          setOnlineMatchActive(false)
+          matchRef.current = null
+          setMatch(null)
+          setActiveView('online')
+          setOnlineStatusDetail(msg.reason)
+          return
+        }
+      }
+    },
+    [applyRemoteMatchSync, broadcastHostMatchSync, broadcastHostRoomState],
+  )
+
+  const handleOnlinePresenceChange = useCallback(
+    (entries: RoomPresenceEntry[]) => {
+      const role = onlineRoleRef.current
+      if (!role) return
+      const presentIds = new Set(entries.map((e) => e.clientId))
+
+      if (role === 'host') {
+        const guest = onlineGuestRef.current
+        if (guest) {
+          const isOnline = presentIds.has(guest.clientId)
+          setOnlinePeerOnline(isOnline)
+          if (guest.online !== isOnline) {
+            const updated = { ...guest, online: isOnline }
+            onlineGuestRef.current = updated
+            setOnlineGuest(updated)
+          }
+        } else {
+          setOnlinePeerOnline(false)
+        }
+      } else {
+        const hostPresent = entries.some((e) => e.role === 'host')
+        setOnlinePeerOnline(hostPresent)
+        const host = onlineHostRef.current
+        if (host && host.online !== hostPresent) {
+          const updated = { ...host, online: hostPresent }
+          onlineHostRef.current = updated
+          setOnlineHost(updated)
+        }
+      }
+    },
+    [],
+  )
+
+  const onlineMsgHandlerRef = useRef(handleOnlineRoomMessage)
+  useEffect(() => {
+    onlineMsgHandlerRef.current = handleOnlineRoomMessage
+  }, [handleOnlineRoomMessage])
+
+  const onlinePresenceHandlerRef = useRef(handleOnlinePresenceChange)
+  useEffect(() => {
+    onlinePresenceHandlerRef.current = handleOnlinePresenceChange
+  }, [handleOnlinePresenceChange])
+
+  useEffect(() => {
+    return () => {
+      void onlineRoomClientRef.current?.disconnect()
+      if (onlineLockedTimerRef.current !== null) {
+        window.clearTimeout(onlineLockedTimerRef.current)
+      }
+    }
+  }, [])
+
+  const getOrCreateRoomClient = useCallback(() => {
+    if (!onlineRoomClientRef.current) {
+      onlineRoomClientRef.current = new SupabaseRoomClient({
+        onStatusChange: (status, detail) => {
+          setOnlineStatus(status)
+          if (detail !== undefined) setOnlineStatusDetail(detail)
+        },
+        onPresenceChange: (entries) => {
+          onlinePresenceHandlerRef.current(entries)
+        },
+        onMessage: (msg) => {
+          onlineMsgHandlerRef.current(msg)
+        },
+      })
+    }
+    return onlineRoomClientRef.current
+  }, [])
+
+  const handleCreateOnlineRoom = useCallback(async () => {
+    const code = generateRoomCode()
+    const hostMember = await buildLocalOnlineMember('host', true)
+    const initialCfg = DEFAULT_ONLINE_CONFIG(fatBullRef.current)
+
+    onlineRoleRef.current = 'host'
+    onlineRoomCodeRef.current = code
+    onlineHostRef.current = hostMember
+    onlineGuestRef.current = null
+    onlineConfigRef.current = initialCfg
+    onlineHostSeqRef.current = 0
+    onlineProcessedActionsRef.current.clear()
+
+    setOnlineRole('host')
+    setOnlineRoomCode(code)
+    setOnlineHost(hostMember)
+    setOnlineGuest(null)
+    setOnlineConfig(initialCfg)
+    setOnlinePeerOnline(false)
+
+    const client = getOrCreateRoomClient()
+    const ok = await client.connect({
+      roomCode: code,
+      clientId: onlineClientIdRef.current,
+      role: 'host',
+      name: hostMember.name,
+    })
+    if (!ok) {
+      onlineRoleRef.current = null
+      onlineRoomCodeRef.current = null
+      setOnlineRole(null)
+      setOnlineRoomCode(null)
+    } else {
+      appendLog(`[ONLINE] 已建立 1v1 房間 ${formatRoomCode(code)}`)
+    }
+  }, [appendLog, buildLocalOnlineMember, getOrCreateRoomClient])
+
+  const handleJoinOnlineRoom = useCallback(
+    async (rawCode: string) => {
+      const code = normalizeRoomCode(rawCode)
+      const guestMember = await buildLocalOnlineMember('guest', false)
+
+      onlineRoleRef.current = 'guest'
+      onlineRoomCodeRef.current = code
+      onlineHostRef.current = null
+      onlineGuestRef.current = guestMember
+      onlineLastAppliedSeqRef.current = 0
+
+      setOnlineRole('guest')
+      setOnlineRoomCode(code)
+      setOnlineHost(null)
+      setOnlineGuest(guestMember)
+      setOnlinePeerOnline(false)
+
+      const client = getOrCreateRoomClient()
+      const ok = await client.connect({
+        roomCode: code,
+        clientId: onlineClientIdRef.current,
+        role: 'guest',
+        name: guestMember.name,
+      })
+      if (!ok) {
+        onlineRoleRef.current = null
+        onlineRoomCodeRef.current = null
+        setOnlineRole(null)
+        setOnlineRoomCode(null)
+        return
+      }
+
+      await client.send({ type: 'GUEST_HELLO', member: guestMember })
+      await client.send({
+        type: 'SYNC_REQUEST',
+        clientId: onlineClientIdRef.current,
+      })
+      appendLog(`[ONLINE] 已加入 1v1 房間 ${formatRoomCode(code)}`)
+    },
+    [appendLog, buildLocalOnlineMember, getOrCreateRoomClient],
+  )
+
+  const handleLeaveOnlineRoom = useCallback(() => {
+    if (onlineMatchActiveRef.current) {
+      void onlineRoomClientRef.current?.send({
+        type: 'MATCH_EXIT',
+        clientId: onlineClientIdRef.current,
+        reason: `${onlineLocalNameRef.current} 已離開房間`,
+      })
+      onlineMatchActiveRef.current = false
+      setOnlineMatchActive(false)
+      matchRef.current = null
+      setMatch(null)
+    }
+    void onlineRoomClientRef.current?.disconnect()
+    onlineRoleRef.current = null
+    onlineRoomCodeRef.current = null
+    onlineHostRef.current = null
+    onlineGuestRef.current = null
+    setOnlineRole(null)
+    setOnlineRoomCode(null)
+    setOnlineHost(null)
+    setOnlineGuest(null)
+    setOnlineStatus('idle')
+    setOnlineStatusDetail(null)
+    setOnlinePeerOnline(false)
+  }, [])
+
+  const handleUpdateOnlineRoomConfig = useCallback(
+    (next: OnlineConfigSnapshot) => {
+      if (onlineRoleRef.current !== 'host') return
+      onlineConfigRef.current = next
+      setOnlineConfig(next)
+      broadcastHostRoomState()
+    },
+    [broadcastHostRoomState],
+  )
+
+  const handleToggleGuestReady = useCallback(() => {
+    if (onlineRoleRef.current !== 'guest') return
+    const cur = onlineGuestRef.current
+    if (!cur) return
+    const updated: OnlineMember = { ...cur, ready: !cur.ready }
+    onlineGuestRef.current = updated
+    setOnlineGuest(updated)
+    void onlineRoomClientRef.current?.send({
+      type: 'GUEST_HELLO',
+      member: updated,
+    })
+  }, [])
+
+  const handleRequestOnlineResync = useCallback(() => {
+    const client = onlineRoomClientRef.current
+    if (!client) return
+    if (onlineRoleRef.current === 'guest' && onlineGuestRef.current) {
+      void client.send({
+        type: 'GUEST_HELLO',
+        member: onlineGuestRef.current,
+      })
+      void client.send({
+        type: 'SYNC_REQUEST',
+        clientId: onlineClientIdRef.current,
+      })
+    }
+  }, [])
+
+  const handleStartOnlineMatch = useCallback(() => {
+    if (onlineRoleRef.current !== 'host') return
+    const host = onlineHostRef.current
+    const guest = onlineGuestRef.current
+    if (!host || !guest) return
+
+    initSpeechVoices()
+    // Host tracks ONLY index 0 locally (Host's own stats); Guest tracks index 1 locally on Guest's device
+    const gameConfig = buildOnlineMatchConfig(
+      onlineConfigRef.current,
+      host,
+      guest,
+      onlineLocalTrackedRef.current,
+      false,
+    )
+    setFatBull(gameConfig.fatBull)
+    if (onlineLocalTrackedRef.current) {
+      updateRecordsStore((prev) => ensureUserInStore(prev, host.name))
+    }
+
+    const nextMatch = createMatchState(gameConfig)
+    matchRef.current = nextMatch
+    setMatch(nextMatch)
+    setUndoStack([])
+    setActiveAward(null)
+    dismissTurnTransition()
+    setLastEvent(null)
+    onlineMatchActiveRef.current = true
+    setOnlineMatchActive(true)
+    setActiveView('games')
+
+    broadcastHostMatchSync({
+      match: nextMatch,
+      eventKind: 'start',
+    })
+    if (nextMatch.activeLeg) {
+      triggerMatchIntroSplash(nextMatch)
+    }
+    appendLog(
+      `[ONLINE] 開始 1v1 線上對戰：${host.name} VS ${guest.name}`,
+    )
+  }, [
+    appendLog,
+    broadcastHostMatchSync,
+    dismissTurnTransition,
+    triggerMatchIntroSplash,
+    updateRecordsStore,
+  ])
+
   const matchPlayerAvatars = useMemo(() => {
     if (!match) return []
+    if (onlineMatchActive) {
+      return [onlineHost?.avatarDataUrl, onlineGuest?.avatarDataUrl]
+    }
     return match.config.players.map((name, idx) => {
       if (match.config.playerTracked?.[idx] === false) return undefined
       return findUserProfileByName(recordsStore.users, name)?.avatarDataUrl
     })
-  }, [match, recordsStore.users])
+  }, [
+    match,
+    onlineMatchActive,
+    onlineHost?.avatarDataUrl,
+    onlineGuest?.avatarDataUrl,
+    recordsStore.users,
+  ])
+
+  const onlineMatchHud: OnlineMatchHudInfo | null = useMemo(() => {
+    if (!onlineMatchActive || !onlineRoomCode || !onlineRole || !match) {
+      return null
+    }
+    const localPlayerIndex: 0 | 1 = onlineRole === 'host' ? 0 : 1
+    const isMyTurn =
+      match.activeLeg !== null &&
+      match.activeLeg.currentPlayerIndex === localPlayerIndex
+    return {
+      roomCode: formatRoomCode(onlineRoomCode),
+      localPlayerIndex,
+      isMyTurn,
+      peerOnline: onlinePeerOnline,
+      isHost: onlineRole === 'host',
+      lockedNotice: onlineLockedNotice,
+    }
+  }, [
+    onlineMatchActive,
+    onlineRoomCode,
+    onlineRole,
+    match,
+    onlinePeerOnline,
+    onlineLockedNotice,
+  ])
 
   return (
     <div
@@ -2017,6 +3149,21 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={() => setActiveView('online')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs sm:text-sm font-black tracking-wide transition-all ${
+                  activeView === 'online'
+                    ? 'bg-gradient-to-r from-red-600 to-blue-600 text-white shadow-[0_0_16px_rgba(59,130,246,0.45)]'
+                    : 'text-slate-400 hover:text-white hover:bg-white/[0.06]'
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5" />
+                線上對戰
+                {onlineRoomCode && (
+                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                )}
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveView('records')}
                 className={`inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs sm:text-sm font-black tracking-wide transition-all ${
                   activeView === 'records'
@@ -2240,12 +3387,13 @@ export default function App() {
               autoAdvancePaused={autoAdvancePaused}
               onTogglePauseAutoAdvance={togglePauseAutoAdvance}
               onThrowDart={(hit) => applyDartToActiveMatch(hit, undefined, 'mock')}
-              onNextPlayer={handleMatchNextPlayer}
-              onUndo={handleMatchUndo}
-              onStartNextLeg={handleStartNextLeg}
-              onSelectDeciderGame={handleSelectDeciderGame}
-              onRematch={handleRematch}
+              onNextPlayer={() => handleMatchNextPlayer()}
+              onUndo={() => handleMatchUndo()}
+              onStartNextLeg={(t) => handleStartNextLeg(t)}
+              onSelectDeciderGame={(g, s) => handleSelectDeciderGame(g, s)}
+              onRematch={() => handleRematch()}
               onExitToLobby={handleExitToLobby}
+              onlineHud={onlineMatchHud}
               systemControls={{
                 connectionLabel: statusBadge.text,
                 connectionCls: statusBadge.cls,
@@ -2284,6 +3432,39 @@ export default function App() {
               onStartGame={handleStartGame}
             />
           ))}
+
+        {/* === TAB 1.5: ONLINE 1v1 DUEL (Supabase Realtime) === */}
+        {activeView === 'online' && (
+          <OnlineRoomView
+            savedUsers={recordsStore.users}
+            localPlayerName={onlineLocalName}
+            localPlayerTracked={onlineLocalTracked}
+            localAvatarDataUrl={onlineLocalProfile?.avatarDataUrl}
+            localRating={onlineLocalLiveStats?.rating ?? null}
+            localBoardKind={onlineLocalBoardKind}
+            localBoardConnected={onlineLocalBoardConnected}
+            onChangeLocalIdentity={(name, tracked) => {
+              setOnlineLocalName(name)
+              setOnlineLocalTracked(tracked)
+            }}
+            onOpenBoardTab={() => setActiveView('board')}
+            roomCode={onlineRoomCode}
+            role={onlineRole}
+            roomStatus={onlineStatus}
+            roomStatusDetail={onlineStatusDetail}
+            hostMember={onlineHost}
+            guestMember={onlineGuest}
+            roomConfig={onlineConfig}
+            initialJoinCode={initialInviteRoomCode}
+            onCreateRoom={() => void handleCreateOnlineRoom()}
+            onJoinRoom={(code) => void handleJoinOnlineRoom(code)}
+            onLeaveRoom={handleLeaveOnlineRoom}
+            onUpdateRoomConfig={handleUpdateOnlineRoomConfig}
+            onToggleGuestReady={handleToggleGuestReady}
+            onStartOnlineMatch={handleStartOnlineMatch}
+            onRequestResync={handleRequestOnlineResync}
+          />
+        )}
 
         {/* === TAB 2: USER PROFILES & DAILY PRACTICE RECORDS === */}
         {activeView === 'records' && (
