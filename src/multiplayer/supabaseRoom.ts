@@ -32,21 +32,38 @@ export interface RoomPresenceEntry {
   joinedAt: number
 }
 
+export function normalizeSupabaseProjectUrl(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.origin
+  } catch {
+    return trimmed.replace(/\/+$/, '')
+  }
+}
+
 export function hasBuiltInSupabaseConfig(): boolean {
-  const envUrl = (import.meta.env.VITE_SUPABASE_URL ?? '').trim()
+  const envUrl = normalizeSupabaseProjectUrl(
+    import.meta.env.VITE_SUPABASE_URL ?? '',
+  )
   const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim()
   return Boolean(envUrl && envKey)
 }
 
 export function getSupabaseConfig(): SupabaseRuntimeConfig | null {
-  const envUrl = (import.meta.env.VITE_SUPABASE_URL ?? '').trim()
+  const envUrl = normalizeSupabaseProjectUrl(
+    import.meta.env.VITE_SUPABASE_URL ?? '',
+  )
   const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim()
   if (envUrl && envKey) {
     return { url: envUrl, anonKey: envKey, source: 'env' }
   }
 
   try {
-    const localUrl = (localStorage.getItem(LS_SUPABASE_URL) ?? '').trim()
+    const localUrl = normalizeSupabaseProjectUrl(
+      localStorage.getItem(LS_SUPABASE_URL) ?? '',
+    )
     const localKey = (localStorage.getItem(LS_SUPABASE_ANON_KEY) ?? '').trim()
     if (localUrl && localKey) {
       return { url: localUrl, anonKey: localKey, source: 'local' }
@@ -59,7 +76,7 @@ export function getSupabaseConfig(): SupabaseRuntimeConfig | null {
 
 export function saveSupabaseRuntimeConfig(url: string, anonKey: string): void {
   try {
-    localStorage.setItem(LS_SUPABASE_URL, url.trim())
+    localStorage.setItem(LS_SUPABASE_URL, normalizeSupabaseProjectUrl(url))
     localStorage.setItem(LS_SUPABASE_ANON_KEY, anonKey.trim())
   } catch {
     // Ignore storage access failures
