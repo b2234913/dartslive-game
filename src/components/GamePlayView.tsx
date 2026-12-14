@@ -166,6 +166,53 @@ const EMPTY_DARTS: DartHit[] = []
 const NOOP_HIT = () => {}
 const NOOP_CHANGE = () => {}
 
+/** Official DARTSLIVE-style bold italic hit label & color for the 3-dart right rail */
+function formatCabinetDartSlot(hit: DartHit): {
+  text: string
+  textCls: string
+  borderCls: string
+} {
+  switch (hit.ring) {
+    case 'INNER_BULL':
+      return {
+        text: 'D-BULL',
+        textCls: 'text-amber-300',
+        borderCls: 'border-amber-400/70 bg-amber-500/15',
+      }
+    case 'OUTER_BULL':
+      return {
+        text: 'BULL',
+        textCls: 'text-amber-300',
+        borderCls: 'border-amber-400/60 bg-amber-500/12',
+      }
+    case 'TRIPLE':
+      return {
+        text: `TRIPLE ${hit.number}`,
+        textCls: 'text-yellow-300',
+        borderCls: 'border-yellow-400/60 bg-yellow-500/12',
+      }
+    case 'DOUBLE':
+      return {
+        text: `DOUBLE ${hit.number}`,
+        textCls: 'text-sky-300',
+        borderCls: 'border-sky-400/60 bg-sky-500/12',
+      }
+    case 'INNER_SINGLE':
+    case 'OUTER_SINGLE':
+      return {
+        text: `SINGLE ${hit.number}`,
+        textCls: 'text-white',
+        borderCls: 'border-white/30 bg-white/[0.08]',
+      }
+    case 'MISS':
+      return {
+        text: 'MISS',
+        textCls: 'text-slate-400',
+        borderCls: 'border-white/15 bg-black/60',
+      }
+  }
+}
+
 function InGameVolumeSliders() {
   const [voiceVol, setVoiceVol] = useState<number>(() =>
     Math.round(getVoiceVolume() * 100),
@@ -315,39 +362,44 @@ function DartSlotsColumn({
       onPointerCancel={cancelHold}
       onContextMenu={(e) => e.preventDefault()}
       title={canUndo ? '長按此區塊觸發 Undo 悔鏢' : '尚無可悔鏢紀錄'}
-      className={`relative select-none touch-none rounded-xl border p-1.5 transition w-full sm:w-40 md:w-44 shrink-0 ${
+      className={`relative select-none touch-none rounded-xl border p-2 transition w-full sm:w-52 md:w-60 shrink-0 ${
         holdProgress > 0
           ? 'border-amber-400 bg-amber-500/15 shadow-lg shadow-amber-500/20'
           : justUndid
             ? 'border-emerald-400 bg-emerald-500/15'
             : canUndo
-              ? 'border-white/15 bg-[#0a0b10]/90 cursor-pointer hover:border-red-500/60'
-              : 'border-white/10 bg-[#0a0b10]/80'
+              ? 'border-white/15 bg-[#0a0b10]/92 cursor-pointer hover:border-red-500/60'
+              : 'border-white/10 bg-[#0a0b10]/85'
       }`}
     >
-      <div className="flex flex-row sm:flex-col gap-1.5">
+      <div className="flex flex-row sm:flex-col gap-2">
         {[0, 1, 2].map((slot) => {
           const dart = darts[slot]
+          const formatted = dart ? formatCabinetDartSlot(dart) : null
           return (
             <div
               key={slot}
-              className={`flex-1 sm:flex-none rounded-lg border px-3 py-1.5 sm:py-2 flex items-center justify-between transition ${
-                dart
-                  ? 'border-white/30 bg-slate-900/90 shadow-md'
-                  : 'border-white/10 bg-black/50'
+              className={`flex-1 sm:flex-none rounded-lg border px-3 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-2 transition ${
+                formatted
+                  ? `${formatted.borderCls} shadow-md`
+                  : 'border-white/10 bg-black/60'
               }`}
             >
-              {dart ? (
+              {dart && formatted ? (
                 <>
-                  <span className="text-base sm:text-xl font-black tracking-wide text-white font-mono">
-                    {dart.shortLabel}
+                  <span
+                    className={`text-base sm:text-xl md:text-2xl font-black italic tracking-wide truncate ${formatted.textCls}`}
+                  >
+                    {formatted.text}
                   </span>
-                  <span className="text-sm sm:text-base font-mono font-extrabold text-cyan-300">
-                    {isCricket ? '' : getHitScore(dart, fatBull)}
-                  </span>
+                  {!isCricket && (
+                    <span className="shrink-0 text-sm sm:text-lg md:text-xl font-mono font-black tabular-nums text-slate-200">
+                      {getHitScore(dart, fatBull)}
+                    </span>
+                  )}
                 </>
               ) : (
-                <span className="w-full text-center text-base sm:text-xl italic font-serif text-slate-500">
+                <span className="w-full text-center text-lg sm:text-2xl italic font-serif text-slate-500">
                   {slot + 1}
                 </span>
               )}
@@ -432,22 +484,22 @@ function RoundHistoryRail({ leg }: { leg: ActiveLegState }) {
   })()
 
   return (
-    <div className="dl-panel pointer-events-auto hidden sm:flex flex-col w-[172px] md:w-[196px] flex-1 min-h-0 max-h-[62vh] rounded-xl overflow-hidden shadow-xl">
-      <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-white/10 bg-white/[0.04]">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className={`h-2 w-2 rounded-full shrink-0 ${theme.bar}`} />
-          <span className="text-xs font-black tracking-wide text-slate-200 truncate">
+    <div className="dl-panel pointer-events-auto hidden sm:flex flex-col w-[206px] md:w-[244px] flex-1 min-h-0 max-h-[66vh] rounded-xl overflow-hidden shadow-xl">
+      <div className="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-white/12 bg-white/[0.05]">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${theme.bar}`} />
+          <span className="text-sm md:text-base font-black tracking-wide text-white truncate">
             {activePlayer.name}
           </span>
         </div>
-        <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 shrink-0">
+        <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-300 shrink-0">
           ROUNDS
         </span>
       </div>
 
       <div
         ref={scrollRef}
-        className="flex-1 min-h-0 overflow-y-auto px-2 py-1.5 space-y-1"
+        className="flex-1 min-h-0 overflow-y-auto px-2.5 py-2 space-y-1.5"
       >
         {playerHistory.map((rec, i) => {
           const valText =
@@ -472,14 +524,14 @@ function RoundHistoryRail({ leg }: { leg: ActiveLegState }) {
           return (
             <div
               key={`${rec.round}-${i}`}
-              className="rounded-lg border border-white/8 bg-slate-950/65 px-2.5 py-1.5 flex flex-col gap-0.5"
+              className="rounded-lg border border-white/12 bg-black/70 px-3 py-2 flex flex-col gap-1"
             >
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="text-[11px] font-mono font-bold text-slate-400">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs sm:text-sm font-mono font-extrabold text-slate-300">
                   R{rec.round}
                 </span>
                 <span
-                  className={`text-sm font-black font-mono tabular-nums ${
+                  className={`text-lg sm:text-xl font-black font-mono tabular-nums leading-none ${
                     rec.busted
                       ? 'text-rose-400'
                       : rec.award
@@ -491,12 +543,12 @@ function RoundHistoryRail({ leg }: { leg: ActiveLegState }) {
                 </span>
               </div>
               {rec.darts.length > 0 && (
-                <div className="flex items-center justify-between gap-1 text-[10px] font-mono text-slate-500">
+                <div className="flex items-center justify-between gap-1 text-xs sm:text-sm font-mono font-bold text-slate-200">
                   <span className="truncate">
-                    {rec.darts.map((d) => d.label).join(' · ')}
+                    {rec.darts.map((d) => d.shortLabel).join(' · ')}
                   </span>
                   {rec.award && (
-                    <span className="shrink-0 text-[9px] font-black text-amber-300 uppercase">
+                    <span className="shrink-0 text-xs font-black text-amber-300 uppercase">
                       ★
                     </span>
                   )}
@@ -508,14 +560,14 @@ function RoundHistoryRail({ leg }: { leg: ActiveLegState }) {
 
         {!hasCurrentEntryInHistory && leg.winnerIndex === null && (
           <div
-            className={`rounded-lg border px-2.5 py-1.5 flex flex-col gap-0.5 bg-white/[0.06] ${theme.border}`}
+            className={`rounded-lg border-2 px-3 py-2 flex flex-col gap-1 bg-white/[0.07] ${theme.border}`}
           >
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[11px] font-mono font-black text-cyan-300">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs sm:text-sm font-mono font-black text-cyan-300">
                 R{leg.round}
               </span>
               <span
-                className={`text-sm font-black font-mono tabular-nums ${
+                className={`text-lg sm:text-xl font-black font-mono tabular-nums leading-none ${
                   (leg.kind === '01' && leg.turnBusted) ||
                   (leg.kind === 'practice' && leg.turnHalved)
                     ? 'text-rose-400'
@@ -526,8 +578,8 @@ function RoundHistoryRail({ leg }: { leg: ActiveLegState }) {
               </span>
             </div>
             {leg.turnDarts.length > 0 && (
-              <div className="text-[10px] font-mono text-slate-300 truncate">
-                {leg.turnDarts.map((d) => d.label).join(' · ')}
+              <div className="text-xs sm:text-sm font-mono font-bold text-white truncate">
+                {leg.turnDarts.map((d) => d.shortLabel).join(' · ')}
               </div>
             )}
           </div>
@@ -561,27 +613,27 @@ function ZeroOneCabinetStage({ state }: { state: ZeroOneState }) {
       )
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col items-center justify-center -translate-y-4 sm:-translate-y-7 px-4 sm:px-52 md:px-56 text-center">
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-center -translate-y-2 sm:-translate-y-4 px-4 sm:px-56 md:px-64 text-center">
       {!activePlayer.hasEntered && (
-        <div className="mb-2 rounded-full border border-amber-400/60 bg-amber-500/20 px-4 py-1 text-sm sm:text-base font-black tracking-wider text-amber-200 uppercase">
+        <div className="mb-2 rounded-full border-2 border-amber-400/80 bg-amber-500/20 px-5 py-1 text-base sm:text-xl font-black tracking-wider text-amber-200 uppercase">
           NEED {state.inRule} IN
         </div>
       )}
 
-      {/* Giant viewport-adaptive 3D-feel Center Remaining Score */}
+      {/* Giant official-DARTSLIVE-scale viewport-adaptive 3D Center Remaining Score */}
       <div className="relative flex flex-col items-center">
         <div
           className={`dartslive-3d-score font-black leading-none tracking-tight text-white tabular-nums select-none transition-all ${
             checkout
-              ? 'text-[clamp(3.6rem,14vh,8.5rem)]'
-              : 'text-[clamp(4.5rem,20vh,12rem)]'
+              ? 'text-[clamp(4.4rem,19vh,11.5rem)]'
+              : 'text-[clamp(6.2rem,34vh,21rem)]'
           }`}
         >
           <AnimatedCounter value={activePlayer.score} />
         </div>
 
         {state.turnBusted && (
-          <div className="mt-2 rounded-xl bg-rose-600 px-6 py-1.5 text-2xl sm:text-3xl font-black tracking-widest text-white shadow-lg shadow-rose-600/40 animate-pulse">
+          <div className="mt-2 rounded-xl bg-rose-600 px-7 py-2 text-2xl sm:text-4xl font-black tracking-widest text-white shadow-lg shadow-rose-600/40 animate-pulse">
             BUST!
           </div>
         )}
@@ -590,25 +642,25 @@ function ZeroOneCabinetStage({ state }: { state: ZeroOneState }) {
       {/* Large, far-readable Round Score + PPD + PPR pills */}
       <div
         className={`${
-          checkout ? 'mt-2.5' : 'mt-4'
-        } flex flex-wrap items-center justify-center gap-2.5 sm:gap-4 text-sm sm:text-lg md:text-xl font-mono font-extrabold text-slate-200`}
+          checkout ? 'mt-2' : 'mt-4'
+        } flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-base sm:text-xl md:text-2xl font-mono font-extrabold text-slate-100`}
       >
         {state.turnDarts.length > 0 && !state.turnBusted && (
-          <span className="rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1">
+          <span className="rounded-xl border border-emerald-400/50 bg-emerald-500/18 px-4 py-1.5">
             ROUND{' '}
             <strong className="text-emerald-300 font-black">
               +{roundTotal}
             </strong>
           </span>
         )}
-        <span className="rounded-xl border border-white/15 bg-black/55 px-3.5 py-1">
-          <span className="text-slate-400 mr-1.5">PPD</span>
+        <span className="rounded-xl border border-white/15 bg-black/65 px-4 py-1.5">
+          <span className="text-slate-400 mr-2">PPD</span>
           <strong className="text-cyan-300 font-black">
             {getZeroOnePPD(activePlayer).toFixed(1)}
           </strong>
         </span>
-        <span className="rounded-xl border border-white/15 bg-black/55 px-3.5 py-1">
-          <span className="text-slate-400 mr-1.5">PPR</span>
+        <span className="rounded-xl border border-white/15 bg-black/65 px-4 py-1.5">
+          <span className="text-slate-400 mr-2">PPR</span>
           <strong className="text-white font-black">
             {getZeroOnePPR(activePlayer).toFixed(1)}
           </strong>
@@ -617,27 +669,27 @@ function ZeroOneCabinetStage({ state }: { state: ZeroOneState }) {
 
       {/* Visual Zoomed Dartboard Segment Checkout Guide */}
       {checkout && (
-        <div className="dl-panel mt-3 sm:mt-4 inline-flex flex-col items-center gap-2 rounded-2xl border-2 border-amber-400/80 px-4 sm:px-6 py-2.5 sm:py-3.5 shadow-[0_0_36px_rgba(251,191,36,0.24)]">
-          <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-black tracking-widest text-amber-300 uppercase">
-            <Sparkles className="h-4 w-4 text-amber-300 shrink-0" />
-            <span>結鏢瞄準目標 (CHECKOUT)</span>
+        <div className="dl-panel mt-3 sm:mt-4 inline-flex flex-col items-center gap-2 rounded-2xl border-2 border-amber-400/85 px-5 sm:px-7 py-2.5 sm:py-3.5 shadow-[0_0_40px_rgba(251,191,36,0.28)]">
+          <div className="inline-flex items-center gap-2 text-sm sm:text-base md:text-lg font-black tracking-widest text-amber-300 uppercase">
+            <Sparkles className="h-4 w-4 sm:h-5 sm:w-5 text-amber-300 shrink-0" />
+            <span>REQUIRE CHECKOUT</span>
           </div>
 
-          <div className="flex items-center justify-center gap-2 sm:gap-3.5">
+          <div className="flex items-center justify-center gap-2.5 sm:gap-4">
             {checkout.map((step, i) => {
               const targetHit = parseCheckoutTargetToHit(step)
               const subtitle = getCheckoutTargetSubtitle(step, state.fatBull)
               const isPrimary = i === 0
 
               return (
-                <div key={`${step}-${i}`} className="flex items-center gap-2 sm:gap-3">
+                <div key={`${step}-${i}`} className="flex items-center gap-2.5 sm:gap-3.5">
                   <div className="flex flex-col items-center gap-1">
                     {targetHit ? (
                       <div
                         className={`relative ${
                           isPrimary
-                            ? 'w-[78px] sm:w-[100px] md:w-[114px]'
-                            : 'w-[68px] sm:w-[86px] md:w-[98px] opacity-90'
+                            ? 'w-[82px] sm:w-[106px] md:w-[122px]'
+                            : 'w-[70px] sm:w-[90px] md:w-[102px] opacity-90'
                         }`}
                       >
                         <InteractiveDartboard
@@ -655,7 +707,7 @@ function ZeroOneCabinetStage({ state }: { state: ZeroOneState }) {
                           primaryTarget={isPrimary}
                         />
                         <span
-                          className={`pointer-events-none absolute -top-2 -left-2 rounded-full px-1.5 py-0.5 text-[10px] font-black font-mono shadow ${
+                          className={`pointer-events-none absolute -top-2 -left-2 rounded-full px-2 py-0.5 text-[11px] font-black font-mono shadow ${
                             isPrimary
                               ? 'bg-amber-400 text-slate-950'
                               : 'bg-slate-800 border border-amber-400/40 text-amber-200'
@@ -667,7 +719,7 @@ function ZeroOneCabinetStage({ state }: { state: ZeroOneState }) {
                     ) : null}
 
                     <span
-                      className={`rounded-lg px-2.5 py-0.5 text-sm sm:text-base md:text-lg font-black font-mono leading-tight shadow ${
+                      className={`rounded-lg px-3 py-0.5 text-base sm:text-xl md:text-2xl font-black font-mono leading-tight shadow ${
                         isPrimary
                           ? 'bg-amber-400 text-slate-950'
                           : 'bg-amber-500/25 border border-amber-400/50 text-amber-200'
@@ -675,13 +727,13 @@ function ZeroOneCabinetStage({ state }: { state: ZeroOneState }) {
                     >
                       {step}
                     </span>
-                    <span className="text-[10px] sm:text-xs font-bold text-slate-300 leading-none">
+                    <span className="text-xs sm:text-sm font-bold text-slate-200 leading-none">
                       {subtitle}
                     </span>
                   </div>
 
                   {i < checkout.length - 1 && (
-                    <ArrowRight className="h-4 w-4 sm:h-5 sm:w-5 text-amber-300 shrink-0 -mt-5" />
+                    <ArrowRight className="h-5 w-5 sm:h-6 sm:w-6 text-amber-300 shrink-0 -mt-5" />
                   )}
                 </div>
               )
@@ -729,8 +781,8 @@ function CricketCabinetStage({ state }: { state: CricketState }) {
     const t1 = CABINET_PLAYER_THEMES[1]
 
     return (
-      <div className="flex-1 min-h-0 flex items-center justify-center py-3 sm:py-4 px-3 sm:px-52 md:px-56 pb-14 sm:pb-6 -translate-y-1 sm:-translate-y-2">
-        <div className="w-full max-w-2xl h-full max-h-[500px] grid grid-cols-[1fr_132px_1fr] sm:grid-cols-[1fr_168px_1fr] gap-2 sm:gap-3 items-stretch">
+      <div className="flex-1 min-h-0 flex items-center justify-center py-3 sm:py-4 px-3 sm:px-56 md:px-64 pb-14 sm:pb-6 -translate-y-1 sm:-translate-y-2">
+        <div className="w-full max-w-3xl h-full max-h-[560px] grid grid-cols-[1fr_144px_1fr] sm:grid-cols-[1fr_196px_1fr] gap-2 sm:gap-3 items-stretch">
           {/* Player 1 Mark Column */}
           <div
             className={`rounded-xl border-2 bg-gradient-to-b ${t0.colBg} grid grid-rows-7 divide-y divide-white/10 transition ${
@@ -755,19 +807,19 @@ function CricketCabinetStage({ state }: { state: CricketState }) {
           </div>
 
           {/* Center Bold Number Spine with OPEN / CLOSE badges */}
-          <div className="rounded-xl border border-white/15 bg-black/75 grid grid-rows-7 divide-y divide-white/10 shadow-xl">
+          <div className="rounded-xl border border-white/15 bg-black/80 grid grid-rows-7 divide-y divide-white/10 shadow-xl">
             {CRICKET_TARGETS.map((target) => {
               const allClosed = isTargetClosedByAll(state.players, target)
               const status = getTargetStatusBadge(target)
               return (
                 <div
                   key={target}
-                  className={`px-2 flex items-center justify-center gap-2 min-h-0 transition ${
+                  className={`px-2.5 flex items-center justify-center gap-2 min-h-0 transition ${
                     allClosed ? 'opacity-40' : ''
                   }`}
                 >
                   <span
-                    className={`font-black font-mono text-2xl sm:text-3xl tracking-tight ${
+                    className={`font-black font-mono text-3xl sm:text-4xl md:text-5xl tracking-tight ${
                       allClosed
                         ? 'line-through text-slate-500'
                         : target === 25
@@ -779,7 +831,7 @@ function CricketCabinetStage({ state }: { state: CricketState }) {
                   </span>
                   {status && (
                     <span
-                      className={`rounded border px-1.5 py-0.5 text-[10px] sm:text-xs font-black tracking-wider ${status.cls}`}
+                      className={`rounded border px-1.5 py-0.5 text-[11px] sm:text-xs font-black tracking-wider ${status.cls}`}
                     >
                       {status.text}
                     </span>
@@ -818,8 +870,8 @@ function CricketCabinetStage({ state }: { state: CricketState }) {
 
   // 1-Player or 3-4 Player Cricket Layout
   return (
-    <div className="flex-1 min-h-0 flex items-center justify-center py-3 sm:py-4 px-3 sm:px-52 md:px-56 pb-14 sm:pb-6 -translate-y-1 sm:-translate-y-2">
-      <div className="w-full max-w-2xl h-full max-h-[500px] rounded-xl border border-white/15 bg-black/65 grid grid-rows-7 overflow-hidden shadow-xl">
+    <div className="flex-1 min-h-0 flex items-center justify-center py-3 sm:py-4 px-3 sm:px-56 md:px-64 pb-14 sm:pb-6 -translate-y-1 sm:-translate-y-2">
+      <div className="w-full max-w-3xl h-full max-h-[560px] rounded-xl border border-white/15 bg-black/70 grid grid-rows-7 overflow-hidden shadow-xl">
         {CRICKET_TARGETS.map((target) => {
           const allClosed = isTargetClosedByAll(state.players, target)
           const status = getTargetStatusBadge(target)
@@ -830,12 +882,12 @@ function CricketCabinetStage({ state }: { state: CricketState }) {
                 allClosed ? 'opacity-40 bg-slate-950/60' : ''
               }`}
               style={{
-                gridTemplateColumns: `144px repeat(${state.players.length}, minmax(0, 1fr))`,
+                gridTemplateColumns: `168px repeat(${state.players.length}, minmax(0, 1fr))`,
               }}
             >
-              <div className="h-full px-3 flex items-center justify-between border-r border-white/10 bg-black/50">
+              <div className="h-full px-3.5 flex items-center justify-between border-r border-white/10 bg-black/55">
                 <span
-                  className={`font-black font-mono text-2xl sm:text-3xl ${
+                  className={`font-black font-mono text-3xl sm:text-4xl ${
                     allClosed
                       ? 'line-through text-slate-500'
                       : target === 25
@@ -898,93 +950,113 @@ function PracticeCabinetStage({ state }: { state: PracticeState }) {
       : [...Array.from({ length: 20 }, (_, i) => i + 1), 25]
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col items-center justify-center -translate-y-3 sm:-translate-y-6 px-4 sm:px-52 md:px-56 text-center">
-      {state.practiceMode !== 'count_up' && (
-        <div className="mb-2 flex flex-wrap items-center justify-center gap-2">
-          <div className="inline-flex items-center gap-2.5 rounded-full border-2 border-emerald-400/60 bg-emerald-500/20 px-5 py-1.5 text-sm sm:text-lg font-black tracking-wider text-emerald-200">
-            <span>TARGET:</span>
-            <span className="font-mono text-white text-lg sm:text-2xl">
-              {targetLabel}
+    <div className="flex-1 min-h-0 flex flex-col items-center justify-center -translate-y-1 sm:-translate-y-3 px-4 sm:px-56 md:px-64 text-center">
+      {state.practiceMode === 'around_the_clock' ? (
+        <>
+          {/* Around the Clock: Giant REQUIRED TARGET Hero */}
+          <div className="mb-1 flex flex-wrap items-center justify-center gap-2">
+            <span className="rounded-full border-2 border-emerald-400/75 bg-emerald-500/20 px-4 py-1 text-xs sm:text-base font-black tracking-[0.18em] text-emerald-200 uppercase">
+              REQUIRED TARGET
+            </span>
+            {clockVariantMeta && (
+              <span className="rounded-full border border-white/20 bg-black/75 px-3.5 py-1 text-xs sm:text-sm font-mono font-black text-amber-300">
+                {clockVariantMeta.shortLabel}
+              </span>
+            )}
+          </div>
+
+          <div className="dartslive-3d-score text-[clamp(5.2rem,25vh,14.5rem)] font-black leading-none tracking-tight text-white tabular-nums select-none">
+            {targetLabel}
+          </div>
+
+          {/* Large far-readable progress + darts metrics */}
+          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-base sm:text-xl md:text-2xl font-mono font-extrabold text-slate-100">
+            <span className="rounded-xl border border-emerald-400/50 bg-emerald-500/18 px-4 py-1.5">
+              <span className="text-emerald-200 mr-2">進度</span>
+              <strong className="text-white font-black">
+                {activePlayer.score} / {clockTotalTargets}
+              </strong>
+            </span>
+            <span className="rounded-xl border border-white/20 bg-black/70 px-4 py-1.5">
+              <span className="text-slate-400 mr-2">DARTS</span>
+              <strong className="text-cyan-300 font-black">
+                {activePlayer.dartsThrown}
+              </strong>
             </span>
           </div>
-          {clockVariantMeta && (
-            <span className="rounded-full border border-white/15 bg-black/70 px-3 py-1 text-xs font-mono font-bold text-emerald-300">
-              {clockVariantMeta.shortLabel}
-            </span>
+        </>
+      ) : (
+        <>
+          {state.practiceMode !== 'count_up' && (
+            <div className="mb-2 inline-flex items-center gap-3 rounded-full border-2 border-emerald-400/75 bg-emerald-500/20 px-6 py-1.5 text-base sm:text-xl md:text-2xl font-black tracking-wider text-emerald-200">
+              <span>TARGET:</span>
+              <span className="font-mono text-white text-xl sm:text-3xl">
+                {targetLabel}
+              </span>
+            </div>
           )}
-        </div>
+
+          {/* Giant viewport-adaptive 3D Center Score */}
+          <div className="dartslive-3d-score text-[clamp(5.8rem,29vh,17rem)] font-black leading-none tracking-tight text-white tabular-nums select-none">
+            <AnimatedCounter value={activePlayer.score} />
+          </div>
+
+          {state.turnHalved && (
+            <div className="mt-2 rounded-xl bg-rose-600 px-6 py-1.5 text-xl sm:text-3xl font-black tracking-wider text-white animate-pulse">
+              HALF-IT! 分數減半
+            </div>
+          )}
+
+          {/* Larger Live Metric Pills */}
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-base sm:text-xl md:text-2xl font-mono font-extrabold text-slate-100">
+            {state.turnDarts.length > 0 && !state.turnHalved && (
+              <span className="rounded-xl border border-emerald-400/50 bg-emerald-500/18 px-4 py-1.5">
+                ROUND{' '}
+                <strong className="text-emerald-300 font-black">
+                  +{state.turnPoints}
+                </strong>
+              </span>
+            )}
+            {state.practiceMode === 'cricket_count_up' ? (
+              <span className="rounded-xl border border-white/15 bg-black/65 px-4 py-1.5">
+                <span className="text-slate-400 mr-2">MPR</span>
+                <strong className="text-sky-300 font-black">
+                  {getPracticeMPR(activePlayer).toFixed(2)}
+                </strong>
+              </span>
+            ) : (
+              <span className="rounded-xl border border-white/15 bg-black/65 px-4 py-1.5">
+                <span className="text-slate-400 mr-2">3-DART AVG</span>
+                <strong className="text-emerald-300 font-black">
+                  {(getPracticePPD(activePlayer) * 3).toFixed(1)}
+                </strong>
+              </span>
+            )}
+          </div>
+        </>
       )}
-
-      {/* Giant viewport-adaptive 3D Center Score */}
-      <div className="dartslive-3d-score text-[clamp(4.5rem,18vh,11rem)] font-black leading-none tracking-tight text-white tabular-nums select-none">
-        {state.practiceMode === 'around_the_clock' ? (
-          `${activePlayer.score}/${clockTotalTargets}`
-        ) : (
-          <AnimatedCounter value={activePlayer.score} />
-        )}
-      </div>
-
-      {state.turnHalved && (
-        <div className="mt-2 rounded-xl bg-rose-600 px-5 py-1.5 text-xl font-black tracking-wider text-white animate-pulse">
-          HALF-IT! 分數減半
-        </div>
-      )}
-
-      {/* Larger Live Metric Pills */}
-      <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-base sm:text-xl font-mono font-extrabold text-slate-200">
-        {state.turnDarts.length > 0 && !state.turnHalved && (
-          <span className="rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-4 py-1">
-            ROUND{' '}
-            <strong className="text-emerald-300 font-black">
-              +{state.turnPoints}
-            </strong>
-          </span>
-        )}
-        {state.practiceMode === 'cricket_count_up' ? (
-          <span className="rounded-xl border border-white/15 bg-black/55 px-4 py-1">
-            <span className="text-slate-400 mr-1.5">MPR</span>
-            <strong className="text-sky-300 font-black">
-              {getPracticeMPR(activePlayer).toFixed(2)}
-            </strong>
-          </span>
-        ) : state.practiceMode === 'around_the_clock' ? (
-          <span className="rounded-xl border border-white/15 bg-black/55 px-4 py-1">
-            <span className="text-slate-400 mr-1.5">DARTS</span>
-            <strong className="text-cyan-300 font-black">
-              {activePlayer.dartsThrown}
-            </strong>
-          </span>
-        ) : (
-          <span className="rounded-xl border border-white/15 bg-black/55 px-4 py-1">
-            <span className="text-slate-400 mr-1.5">3-DART AVG</span>
-            <strong className="text-emerald-300 font-black">
-              {(getPracticePPD(activePlayer) * 3).toFixed(1)}
-            </strong>
-          </span>
-        )}
-      </div>
 
       {/* Compact Mode Progress Strip */}
       {state.practiceMode === 'count_up' && (
-        <div className="mt-4 w-full max-w-xl grid grid-cols-8 gap-1.5">
+        <div className="mt-4 w-full max-w-2xl grid grid-cols-8 gap-2">
           {Array.from({ length: 8 }, (_, idx) => {
             const val = activePlayer.roundScores[idx]
             const isCurrent = idx + 1 === state.round
             return (
               <div
                 key={idx}
-                className={`rounded-lg border py-1 text-center ${
+                className={`rounded-lg border py-1.5 sm:py-2 text-center ${
                   isCurrent
-                    ? 'border-emerald-400 bg-emerald-500/25'
+                    ? 'border-emerald-400 bg-emerald-500/25 shadow-[0_0_16px_rgba(16,185,129,0.25)]'
                     : val !== undefined
-                      ? 'border-white/15 bg-black/55'
-                      : 'border-white/5 bg-black/30 opacity-45'
+                      ? 'border-white/20 bg-black/65'
+                      : 'border-white/10 bg-black/40 opacity-60'
                 }`}
               >
-                <div className="text-[10px] font-mono text-slate-400">
+                <div className="text-xs font-mono font-bold text-slate-300">
                   R{idx + 1}
                 </div>
-                <div className="text-sm sm:text-base font-black font-mono text-white">
+                <div className="text-base sm:text-xl font-black font-mono text-white">
                   {val !== undefined ? val : isCurrent ? state.turnPoints : '—'}
                 </div>
               </div>
@@ -994,25 +1066,25 @@ function PracticeCabinetStage({ state }: { state: PracticeState }) {
       )}
 
       {state.practiceMode === 'cricket_count_up' && (
-        <div className="mt-4 w-full max-w-xl grid grid-cols-8 gap-1.5">
+        <div className="mt-4 w-full max-w-2xl grid grid-cols-8 gap-2">
           {CRICKET_COUNT_UP_TARGETS.map((entry, idx) => {
             const val = activePlayer.roundScores[idx]
             const isCurrent = entry.round === state.round
             return (
               <div
                 key={entry.round}
-                className={`rounded-lg border py-1 text-center ${
+                className={`rounded-lg border py-1.5 sm:py-2 text-center ${
                   isCurrent
-                    ? 'border-sky-400 bg-sky-500/30'
+                    ? 'border-sky-400 bg-sky-500/30 shadow-[0_0_16px_rgba(56,189,248,0.28)]'
                     : val !== undefined
-                      ? 'border-white/15 bg-black/55'
-                      : 'border-white/5 bg-black/30 opacity-45'
+                      ? 'border-white/20 bg-black/65'
+                      : 'border-white/10 bg-black/40 opacity-60'
                 }`}
               >
-                <div className="text-[10px] font-bold text-sky-300">
+                <div className="text-xs font-bold text-sky-300">
                   {entry.targetNumber === 'ALL' ? 'ALL' : entry.label}
                 </div>
-                <div className="text-sm sm:text-base font-black font-mono text-white">
+                <div className="text-base sm:text-xl font-black font-mono text-white">
                   {val !== undefined ? val : isCurrent ? state.turnPoints : '—'}
                 </div>
               </div>
@@ -1022,29 +1094,29 @@ function PracticeCabinetStage({ state }: { state: PracticeState }) {
       )}
 
       {state.practiceMode === 'half_it' && (
-        <div className="mt-4 w-full max-w-2xl grid grid-cols-9 gap-1">
+        <div className="mt-4 w-full max-w-3xl grid grid-cols-9 gap-1.5">
           {HALF_IT_ROUNDS.map((t, idx) => {
             const val = activePlayer.roundScores[idx]
             const isCurrent = idx + 1 === state.round
             return (
               <div
                 key={idx}
-                className={`rounded-lg border py-1 text-center ${
+                className={`rounded-lg border py-1.5 sm:py-2 text-center ${
                   isCurrent
-                    ? 'border-orange-400 bg-orange-500/30'
+                    ? 'border-orange-400 bg-orange-500/30 shadow-[0_0_16px_rgba(251,146,60,0.3)]'
                     : val !== undefined
-                      ? 'border-white/15 bg-black/55'
-                      : 'border-white/5 bg-black/30 opacity-45'
+                      ? 'border-white/20 bg-black/65'
+                      : 'border-white/10 bg-black/40 opacity-60'
                 }`}
               >
-                <div className="text-[10px] font-bold text-orange-300">
+                <div className="text-xs font-bold text-orange-300">
                   {t.type === 'double'
                     ? 'DBL'
                     : t.type === 'triple'
                       ? 'TPL'
                       : t.label}
                 </div>
-                <div className="text-xs sm:text-sm font-black font-mono text-white">
+                <div className="text-sm sm:text-lg font-black font-mono text-white">
                   {val !== undefined ? `+${val}` : isCurrent ? 'NOW' : '—'}
                 </div>
               </div>
@@ -1056,7 +1128,7 @@ function PracticeCabinetStage({ state }: { state: PracticeState }) {
       {(state.practiceMode === 'shoot_out' ||
         state.practiceMode === 'around_the_clock') && (
         <div
-          className={`mt-4 w-full max-w-xl grid gap-1.5 ${
+          className={`mt-4 w-full max-w-2xl grid gap-2 ${
             gridTargets.length === 20 ? 'grid-cols-5' : 'grid-cols-7'
           }`}
         >
@@ -1075,12 +1147,12 @@ function PracticeCabinetStage({ state }: { state: PracticeState }) {
             return (
               <div
                 key={num}
-                className={`rounded-md border py-1 text-center text-xs font-black font-mono ${
+                className={`rounded-lg border py-2 sm:py-2.5 text-center text-sm sm:text-lg md:text-xl font-black font-mono transition ${
                   isNext
-                    ? 'border-cyan-400 bg-cyan-500/30 text-white animate-pulse'
+                    ? 'border-white bg-emerald-400 text-slate-950 shadow-[0_0_22px_rgba(52,211,153,0.65)] scale-[1.04]'
                     : hit
-                      ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-300 opacity-55'
-                      : 'border-white/10 bg-black/45 text-slate-300'
+                      ? 'border-emerald-400/60 bg-emerald-500/25 text-emerald-200'
+                      : 'border-white/15 bg-white/[0.06] text-slate-200'
                 }`}
               >
                 {cellLabel}
@@ -1189,7 +1261,7 @@ function CabinetBottomPlayerBar({
                   )}
                   <div className="min-w-0">
                     <div
-                      className={`rounded-sm px-2.5 py-0.5 text-sm sm:text-base font-black tracking-wide truncate ${
+                      className={`rounded-sm px-3 py-0.5 text-base sm:text-xl font-black tracking-wide truncate ${
                         isCurrent
                           ? 'bg-white text-slate-950'
                           : 'bg-slate-800 text-slate-200'
@@ -1198,7 +1270,7 @@ function CabinetBottomPlayerBar({
                       {player.name}
                     </div>
                     <div
-                      className={`mt-1 flex items-center gap-2 text-xs sm:text-sm font-mono font-bold text-slate-300 ${
+                      className={`mt-1 flex items-center gap-2 text-xs sm:text-base font-mono font-bold text-slate-200 ${
                         isRightAligned ? 'justify-end' : ''
                       }`}
                     >
@@ -1209,7 +1281,7 @@ function CabinetBottomPlayerBar({
                             (_, pipIdx) => (
                               <span
                                 key={pipIdx}
-                                className={`h-2.5 w-2.5 rounded-full ${
+                                className={`h-3 w-3 rounded-full ${
                                   pipIdx < match.legWins[idx]
                                     ? theme.pip
                                     : 'bg-slate-700'
@@ -1223,7 +1295,7 @@ function CabinetBottomPlayerBar({
                   </div>
                 </div>
 
-                <div className="text-4xl sm:text-5xl font-black tabular-nums tracking-tight text-white leading-none">
+                <div className="text-5xl sm:text-6xl font-black tabular-nums tracking-tight text-white leading-none">
                   {scoreText}
                 </div>
               </div>
@@ -1377,14 +1449,14 @@ export function GamePlayView({
           {/* Full-Height Center Scoreboard Stage + Floating Left/Right Arcade HUD */}
           <div className="relative z-10 flex-1 min-h-0 flex flex-col">
             {/* Top-Left Official DARTSLIVE Angled Mode Ribbon + Round Counter + Left Round History */}
-            <div className="pointer-events-none absolute left-3 sm:left-4 top-3 sm:top-4 bottom-3 z-10 flex flex-col items-start gap-2.5 max-w-[205px] sm:max-w-[235px]">
+            <div className="pointer-events-none absolute left-3 sm:left-4 top-3 sm:top-4 bottom-3 z-10 flex flex-col items-start gap-2.5 max-w-[235px] sm:max-w-[280px]">
               <div className="inline-flex flex-col items-start shrink-0">
                 <div
-                  className={`dl-ribbon-cut pl-5 pr-8 py-1.5 text-2xl sm:text-4xl font-black italic tracking-tight shadow-lg ${ribbonStyle.bg}`}
+                  className={`dl-ribbon-cut pl-4 pr-8 py-1.5 text-xl sm:text-3xl font-black italic tracking-tight leading-tight shadow-lg ${ribbonStyle.bg}`}
                 >
                   {ribbonStyle.title}
                 </div>
-                <div className="bg-black/75 border border-white/15 px-3.5 py-1.5 text-xs sm:text-base font-mono font-extrabold tracking-wider text-slate-100 flex flex-wrap items-center gap-2">
+                <div className="bg-black/85 border border-white/15 px-3.5 py-1.5 text-sm sm:text-lg font-mono font-black tracking-wider text-white flex flex-wrap items-center gap-2">
                   <span
                     className={
                       leg.maxRounds > 0 && leg.round === leg.maxRounds
