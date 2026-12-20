@@ -165,3 +165,48 @@ export function evaluateRoundAward(
 
   return null
 }
+
+/**
+ * Evaluates a completed 3-dart Cricket round strictly by Cricket awards
+ * (never score-based 01 awards like Low Ton / High Ton / Ton 80).
+ * Regular rounds (including 5–9 marks without a named award) return null so
+ * the voice announcer calls out "<N> marks" (e.g. "Nine marks", "Five marks").
+ */
+export function evaluateCricketRoundAward(
+  darts: DartHit[],
+  effectiveMarks: number,
+): DartAward | null {
+  if (darts.length !== 3 || effectiveMarks <= 0) return null
+
+  // 1. Three in the Black (3x Inner Bull = 6 marks)
+  if (darts.every((d) => d.ring === 'INNER_BULL') && effectiveMarks >= 6) {
+    return AWARDS.THREE_IN_THE_BLACK
+  }
+
+  // 2. White Horse (3 distinct Triples in 15-20 = 9 effective marks)
+  if (
+    effectiveMarks >= 9 &&
+    darts.every((d) => d.ring === 'TRIPLE' && CRICKET_TRIPLES.has(d.number)) &&
+    new Set(darts.map((d) => d.number)).size === 3
+  ) {
+    return AWARDS.WHITE_HORSE
+  }
+
+  // 3. Three in a Bed (3x identical Triple or Double on Cricket targets 15-20)
+  const first = darts[0]
+  if (
+    CRICKET_TRIPLES.has(first.number) &&
+    (first.ring === 'TRIPLE' || first.ring === 'DOUBLE') &&
+    darts.every((d) => d.ring === first.ring && d.number === first.number) &&
+    effectiveMarks >= (first.ring === 'TRIPLE' ? 9 : 6)
+  ) {
+    return AWARDS.THREE_IN_A_BED
+  }
+
+  // 4. Hat Trick (3x Bull of any combination, >= 3 effective marks)
+  if (darts.every(isBull) && effectiveMarks >= 3) {
+    return AWARDS.HAT_TRICK
+  }
+
+  return null
+}

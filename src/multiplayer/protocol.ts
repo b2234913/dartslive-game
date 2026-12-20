@@ -120,6 +120,7 @@ export type RoomMessage =
       lastHit?: DartHit | null
       lastAward?: DartAward | null
       roundScore?: number
+      roundMarks?: number
       turnTransition?: SyncedTurnTransition | null
       hostAvatar?: string
       guestAvatar?: string

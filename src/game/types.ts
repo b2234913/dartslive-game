@@ -284,6 +284,8 @@ export interface ThrowEffect {
   matchWon: boolean
   turnEnded: boolean
   roundTotal: number
+  /** Total effective Cricket marks accumulated across the current round */
+  roundMarks?: number
   roundAward: DartAward | null
   cricketMarksAdded?: number
 }

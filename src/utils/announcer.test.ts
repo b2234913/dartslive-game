@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { createDartHit } from '../board/dartsliveProtocol'
-import { evaluateRoundAward } from '../game/awards'
+import { evaluateCricketRoundAward, evaluateRoundAward } from '../game/awards'
 import {
+  buildCricketRoundSpeechSegments,
   buildRoundSpeechSegments,
   buildYouRequireSegments,
   buildYouRequireSpeech,
@@ -108,5 +109,48 @@ describe('English 3-dart result announcer', () => {
     expect(segs180[0].text).toBe('You require')
     expect(segs180[0].pauseAfterMs).toBe(YOU_REQUIRE_PAUSE_MS)
     expect(segs180[1].text).toBe('one hundred eighty')
+  })
+
+  it('announces Cricket rounds by marks count (e.g. "Nine marks") or Cricket awards', () => {
+    expect(
+      buildCricketRoundSpeechSegments(0, null).map((s) => s.text),
+    ).toEqual(['No mark'])
+    expect(
+      buildCricketRoundSpeechSegments(1, null).map((s) => s.text),
+    ).toEqual(['One mark'])
+    expect(
+      buildCricketRoundSpeechSegments(5, null).map((s) => s.text),
+    ).toEqual(['Five marks'])
+    expect(
+      buildCricketRoundSpeechSegments(9, null).map((s) => s.text),
+    ).toEqual(['Nine marks'])
+
+    // T20, T20, T19 = 9 marks (not White Horse / Three in a Bed) -> "Nine marks", never "High ton"
+    const nineMarksAward = evaluateCricketRoundAward(
+      [
+        createDartHit(20, 'TRIPLE'),
+        createDartHit(20, 'TRIPLE'),
+        createDartHit(19, 'TRIPLE'),
+      ],
+      9,
+    )
+    expect(nineMarksAward).toBeNull()
+    expect(
+      buildCricketRoundSpeechSegments(9, nineMarksAward).map((s) => s.text),
+    ).toEqual(['Nine marks'])
+
+    // White Horse -> speaks "White horse"
+    const whiteHorse = evaluateCricketRoundAward(
+      [
+        createDartHit(20, 'TRIPLE'),
+        createDartHit(19, 'TRIPLE'),
+        createDartHit(18, 'TRIPLE'),
+      ],
+      9,
+    )
+    expect(whiteHorse?.id).toBe('WHITE_HORSE')
+    expect(
+      buildCricketRoundSpeechSegments(9, whiteHorse).map((s) => s.text),
+    ).toEqual(['White horse'])
   })
 })

@@ -1,5 +1,5 @@
 import { getHitScore, type DartHit } from '../board/types'
-import { evaluateRoundAward } from './awards'
+import { evaluateCricketRoundAward, evaluateRoundAward } from './awards'
 import type {
   AroundTheClockVariant,
   PracticeMode,
@@ -502,11 +502,11 @@ export function applyPracticeDart(
   }
 
   const award =
-    turnEnded &&
-    (state.practiceMode === 'count_up' ||
-      state.practiceMode === 'cricket_count_up')
-      ? evaluateRoundAward(nextTurnDarts, state.fatBull)
-      : null
+    turnEnded && state.practiceMode === 'cricket_count_up'
+      ? evaluateCricketRoundAward(nextTurnDarts, nextTurnMarks)
+      : turnEnded && state.practiceMode === 'count_up'
+        ? evaluateRoundAward(nextTurnDarts, state.fatBull)
+        : null
 
   if (turnEnded) {
     player.roundScores.push(nextTurnPoints)
@@ -556,6 +556,7 @@ export function applyPracticeDart(
       matchWon: winnerIndex !== null,
       turnEnded,
       roundTotal: nextTurnPoints,
+      roundMarks: nextTurnMarks,
       roundAward: award,
       cricketMarksAdded: addedMarks,
     },

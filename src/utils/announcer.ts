@@ -186,6 +186,37 @@ export function buildRoundSpeechSegments(
 }
 
 /**
+ * Builds speech segments for a completed Cricket / Cricket Count-Up round:
+ * - If a Cricket award triggers (White Horse / Three in a Bed / Three in the Black / Hat Trick):
+ *   announce the award name.
+ * - Otherwise: announce the round's marks count ("Nine marks", "Five marks", "One mark", "No mark").
+ */
+export function buildCricketRoundSpeechSegments(
+  marks: number,
+  award: DartAward | null,
+): SpeechSegment[] {
+  if (award) {
+    return buildRoundSpeechSegments(0, award)
+  }
+  const safeMarks = Math.max(0, Math.floor(marks))
+  if (safeMarks === 0) {
+    return [{ text: 'No mark', pitch: UNIFIED_VOICE_PITCH, rate: 0.98 }]
+  }
+  if (safeMarks === 1) {
+    return [{ text: 'One mark', pitch: UNIFIED_VOICE_PITCH, rate: 1.0 }]
+  }
+  const word = numberToEnglishWords(safeMarks)
+  const capitalized = word.charAt(0).toUpperCase() + word.slice(1)
+  return [
+    {
+      text: `${capitalized} marks`,
+      pitch: UNIFIED_VOICE_PITCH,
+      rate: safeMarks >= 5 ? 1.02 : 1.0,
+    },
+  ]
+}
+
+/**
  * Backwards-compatible helper returning just the spoken text strings.
  */
 export function buildRoundSpeech(
@@ -329,6 +360,16 @@ export function announceRoundResult(
 ): void {
   if (!enabled) return
   const segments = buildRoundSpeechSegments(total, award)
+  speakSegments(segments)
+}
+
+export function announceCricketRoundResult(
+  marks: number,
+  award: DartAward | null,
+  enabled: boolean,
+): void {
+  if (!enabled) return
+  const segments = buildCricketRoundSpeechSegments(marks, award)
   speakSegments(segments)
 }
 

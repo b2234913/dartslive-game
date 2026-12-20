@@ -6,6 +6,7 @@ import {
   applyCricketDart,
   createCricketState,
   getCricketMPR,
+  isTargetClosedByAll,
 } from './cricketEngine'
 import {
   advanceMatchTurn,
@@ -196,6 +197,42 @@ describe('Cricket Game Engine', () => {
     const winRes = applyCricketDart(state, S_BULL) // 3rd bull mark -> Alice has 0 vs Bob 60 -> Wins!
     expect(winRes.effect.legWon).toBe(true)
     expect(winRes.state.winnerIndex).toBe(0)
+  })
+
+  it('scores points & marks on already-open targets in Solo Standard Cricket and emits Cricket marks awards', () => {
+    let state = createCricketState({
+      players: ['SoloPlayer'],
+      variant: 'standard',
+      maxRounds: 20,
+    })
+
+    // Open 20 with T20 -> NOT closed-by-all in solo mode!
+    state = applyCricketDart(state, T20).state
+    expect(state.players[0].marks[20]).toBe(3)
+    expect(state.players[0].score).toBe(0)
+    expect(isTargetClosedByAll(state.players, 20)).toBe(false)
+
+    // Hitting 20 again in Solo Standard Cricket MUST add points and effective marks!
+    state = applyCricketDart(state, T20).state
+    expect(state.players[0].score).toBe(60)
+    expect(state.players[0].totalMarks).toBe(6)
+
+    // 3rd dart T19 -> 9 marks total, NOT a 01 High Ton -> roundAward is null so voice speaks "Nine marks"!
+    const r1 = applyCricketDart(state, T19)
+    state = r1.state
+    expect(state.players[0].marks[19]).toBe(3)
+    expect(state.players[0].totalMarks).toBe(9)
+    expect(r1.effect.roundMarks).toBe(9)
+    expect(r1.effect.roundAward).toBeNull()
+
+    // Round 2: 3x T20 in Solo Standard Cricket -> +180 pts, 9 marks, award is THREE_IN_A_BED (not TON_80)
+    state = advanceCricketTurn(state)
+    state = applyCricketDart(state, T20).state
+    state = applyCricketDart(state, T20).state
+    const r2 = applyCricketDart(state, T20)
+    expect(r2.state.players[0].score).toBe(240)
+    expect(r2.effect.roundMarks).toBe(9)
+    expect(r2.effect.roundAward?.id).toBe('THREE_IN_A_BED')
   })
 })
 

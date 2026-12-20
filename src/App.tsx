@@ -147,6 +147,7 @@ import {
 } from './storage/userRecords'
 import {
   announceBust,
+  announceCricketRoundResult,
   announceGameShot,
   announceRoundResult,
   announceYouRequire,
@@ -671,6 +672,7 @@ export default function App() {
       lastHit?: DartHit | null
       lastAward?: DartAward | null
       roundScore?: number
+      roundMarks?: number
       turnTransition?: SyncedTurnTransition | null
     }) => {
       if (onlineRoleRef.current !== 'host') return
@@ -685,6 +687,7 @@ export default function App() {
         lastHit: payload.lastHit ?? null,
         lastAward: payload.lastAward ?? null,
         roundScore: payload.roundScore,
+        roundMarks: payload.roundMarks,
         turnTransition: payload.turnTransition ?? null,
         hostAvatar: onlineHostRef.current?.avatarDataUrl,
         guestAvatar: onlineGuestRef.current?.avatarDataUrl,
@@ -845,7 +848,25 @@ export default function App() {
 
         if (nextMatch.activeLeg?.waitingForChange) {
           const isZeroOne = nextMatch.activeLeg.kind === '01'
-          if (msg.lastAward) {
+          if (nextMatch.activeLeg.kind === 'cricket') {
+            const marks = msg.roundMarks ?? nextMatch.activeLeg.turnMarks
+            if (msg.lastAward) {
+              showAwardBanner(msg.lastAward, undefined)
+              if (soundEnabledRef.current) {
+                playAwardFanfare(msg.lastAward.tier)
+              }
+              announceCricketRoundResult(
+                marks,
+                msg.lastAward,
+                voiceEnabledRef.current,
+              )
+            } else {
+              if (soundEnabledRef.current && marks > 0) {
+                playRoundMoodStinger(marks * 20)
+              }
+              announceCricketRoundResult(marks, null, voiceEnabledRef.current)
+            }
+          } else if (msg.lastAward) {
             showAwardBanner(
               msg.lastAward,
               isZeroOne ? msg.roundScore : undefined,
@@ -1090,6 +1111,7 @@ export default function App() {
           lastHit: hit,
           lastAward: effect.roundAward,
           roundScore: effect.roundTotal,
+          roundMarks: effect.roundMarks,
         })
       }
 
@@ -1199,12 +1221,36 @@ export default function App() {
       }
 
       if (effect.turnEnded) {
+        const isCricketMarksMode =
+          current.activeLeg.kind === 'cricket' ||
+          (current.activeLeg.kind === 'practice' &&
+            current.activeLeg.practiceMode === 'cricket_count_up')
         const shouldSpeakScore =
           current.activeLeg.kind === '01' ||
           (current.activeLeg.kind === 'practice' &&
-            current.activeLeg.practiceMode !== 'around_the_clock')
+            current.activeLeg.practiceMode !== 'around_the_clock' &&
+            current.activeLeg.practiceMode !== 'cricket_count_up')
 
-        if (effect.roundAward) {
+        if (isCricketMarksMode) {
+          const marks = effect.roundMarks ?? 0
+          if (effect.roundAward) {
+            showAwardBanner(effect.roundAward, undefined)
+            if (soundEnabledRef.current) {
+              playAwardFanfare(effect.roundAward.tier)
+            }
+            announceCricketRoundResult(
+              marks,
+              effect.roundAward,
+              voiceEnabledRef.current,
+            )
+            appendLog(`[AWARD] 🏆 ${effect.roundAward.title}!`)
+          } else {
+            if (soundEnabledRef.current && marks > 0) {
+              playRoundMoodStinger(marks * 20)
+            }
+            announceCricketRoundResult(marks, null, voiceEnabledRef.current)
+          }
+        } else if (effect.roundAward) {
           showAwardBanner(
             effect.roundAward,
             shouldSpeakScore ? effect.roundTotal : undefined,

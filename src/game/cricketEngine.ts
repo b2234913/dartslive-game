@@ -1,5 +1,5 @@
 import type { DartHit } from '../board/types'
-import { evaluateRoundAward } from './awards'
+import { evaluateCricketRoundAward } from './awards'
 import {
   CRICKET_TARGETS,
   type CricketPlayerState,
@@ -69,6 +69,9 @@ export function isTargetClosedByAll(
   players: CricketPlayerState[],
   target: CricketTarget,
 ): boolean {
+  // In Solo Cricket there is no opponent to close the target against you,
+  // so an opened target stays OPEN (scoring) rather than turning dead/closed.
+  if (players.length <= 1) return false
   return players.every((p) => p.marks[target] >= 3)
 }
 
@@ -156,20 +159,29 @@ export function applyCricketDart(
 
       if (overflowMarks > 0 && state.variant !== 'noscore') {
         const pointValue = target === 25 ? 25 : target
-        const unclosedOpponents = players.filter(
-          (other, idx) => idx !== pIdx && other.marks[target] < 3,
-        )
 
-        if (unclosedOpponents.length > 0) {
+        if (players.length === 1 && state.variant === 'standard') {
+          // Solo Standard Cricket: hitting an opened target scores points & marks
           effectiveMarks += overflowMarks
           const addedPoints = overflowMarks * pointValue
           pointsDelta = addedPoints
+          player.score += addedPoints
+        } else {
+          const unclosedOpponents = players.filter(
+            (other, idx) => idx !== pIdx && other.marks[target] < 3,
+          )
 
-          if (state.variant === 'standard') {
-            player.score += addedPoints
-          } else if (state.variant === 'cutthroat') {
-            for (const opp of unclosedOpponents) {
-              opp.score += addedPoints
+          if (unclosedOpponents.length > 0) {
+            effectiveMarks += overflowMarks
+            const addedPoints = overflowMarks * pointValue
+            pointsDelta = addedPoints
+
+            if (state.variant === 'standard') {
+              player.score += addedPoints
+            } else if (state.variant === 'cutthroat') {
+              for (const opp of unclosedOpponents) {
+                opp.score += addedPoints
+              }
             }
           }
         }
@@ -186,7 +198,9 @@ export function applyCricketDart(
   if (winnerIndex !== null) {
     player.roundsCompleted += 1
     const award =
-      nextTurnDarts.length === 3 ? evaluateRoundAward(nextTurnDarts, true) : null
+      nextTurnDarts.length === 3
+        ? evaluateCricketRoundAward(nextTurnDarts, nextTurnMarks)
+        : null
     return {
       state: {
         ...state,
@@ -216,6 +230,7 @@ export function applyCricketDart(
         matchWon: false,
         turnEnded: true,
         roundTotal: nextTurnPoints,
+        roundMarks: nextTurnMarks,
         roundAward: award,
         cricketMarksAdded: effectiveMarks,
       },
@@ -223,7 +238,9 @@ export function applyCricketDart(
   }
 
   const turnEnded = nextTurnDarts.length >= 3
-  const award = turnEnded ? evaluateRoundAward(nextTurnDarts, true) : null
+  const award = turnEnded
+    ? evaluateCricketRoundAward(nextTurnDarts, nextTurnMarks)
+    : null
   if (turnEnded) {
     player.roundsCompleted += 1
   }
@@ -258,6 +275,7 @@ export function applyCricketDart(
       matchWon: false,
       turnEnded,
       roundTotal: nextTurnPoints,
+      roundMarks: nextTurnMarks,
       roundAward: award,
       cricketMarksAdded: effectiveMarks,
     },
