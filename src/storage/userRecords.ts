@@ -16,8 +16,18 @@ import {
 import {
   CRICKET_TARGETS,
   type ActiveLegState,
+  type AroundTheClockVariant,
   type CricketTarget,
+  type CricketVariant,
+  type GameConfig,
+  type InOutRule,
+  type LegGameType,
+  type MatchFormat,
+  type MatchLength,
+  type PartyMode,
+  type PracticeMode,
   type TurnRecord,
+  type ZeroOneStartScore,
 } from '../game/types'
 import type { SoundPreset, SoundSlot } from '../utils/sound'
 
@@ -191,8 +201,26 @@ export interface LobbyPlayerSlot {
   tracked: boolean
 }
 
+export interface LobbyGameSettings {
+  mode: GameConfig['mode']
+  zeroOneStart: ZeroOneStartScore
+  inRule: InOutRule
+  outRule: InOutRule
+  fatBull: boolean
+  zeroOneMaxRounds: number
+  cricketVariant: CricketVariant
+  cricketMaxRounds: number
+  matchLength: MatchLength
+  matchFormat: MatchFormat
+  customLegPlan: Array<LegGameType | 'choice'> | null
+  practiceMode: PracticeMode
+  aroundTheClockVariant: AroundTheClockVariant
+  partyMode: PartyMode
+}
+
 const STORAGE_KEY = 'dartslive_user_records_v1'
 const LAST_PLAYERS_STORAGE_KEY = 'dartslive_last_lobby_players_v1'
+const LAST_SETTINGS_STORAGE_KEY = 'dartslive_last_lobby_settings_v1'
 const RATING_STATS_MODE_KEY = 'dartslive_rating_stats_mode_v1'
 const ROLLING_WINDOW = 30
 
@@ -241,6 +269,146 @@ export function saveLastLobbyPlayers(slots: LobbyPlayerSlot[]): void {
     window.localStorage.setItem(
       LAST_PLAYERS_STORAGE_KEY,
       JSON.stringify(slots.slice(0, 4)),
+    )
+  } catch {
+    // Ignore storage quota error
+  }
+}
+
+const VALID_MODES = new Set<GameConfig['mode']>([
+  '01',
+  'cricket',
+  'match',
+  'practice',
+  'party',
+])
+const VALID_ZERO_ONE_SCORES = new Set<ZeroOneStartScore>([301, 501, 701])
+const VALID_IN_OUT_RULES = new Set<InOutRule>(['open', 'double', 'master'])
+const VALID_CRICKET_VARIANTS = new Set<CricketVariant>([
+  'standard',
+  'cutthroat',
+  'noscore',
+])
+const VALID_MATCH_LENGTHS = new Set<MatchLength>([3, 5])
+const VALID_MATCH_FORMATS = new Set<MatchFormat>([
+  'medley',
+  '01_only',
+  'cricket_only',
+])
+const VALID_LEG_PLAN_ITEMS = new Set<LegGameType | 'choice'>([
+  '01',
+  'cricket',
+  'choice',
+])
+const VALID_PRACTICE_MODES = new Set<PracticeMode>([
+  'count_up',
+  'cricket_count_up',
+  'shoot_out',
+  'half_it',
+  'around_the_clock',
+])
+const VALID_ATC_VARIANTS = new Set<AroundTheClockVariant>([
+  'all_bull',
+  'double_only',
+  'triple_only',
+  'single_bull',
+  'double_bull',
+])
+const VALID_PARTY_MODES = new Set<PartyMode>([
+  'pirate_barrel',
+  'brick_breaker',
+  'territory',
+  'bomb_panic',
+])
+
+export function parseLobbyGameSettings(
+  raw: unknown,
+): Partial<LobbyGameSettings> | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const obj = raw as Record<string, unknown>
+  const out: Partial<LobbyGameSettings> = {}
+
+  if (VALID_MODES.has(obj.mode as GameConfig['mode'])) {
+    out.mode = obj.mode as GameConfig['mode']
+  }
+  if (VALID_ZERO_ONE_SCORES.has(obj.zeroOneStart as ZeroOneStartScore)) {
+    out.zeroOneStart = obj.zeroOneStart as ZeroOneStartScore
+  }
+  if (VALID_IN_OUT_RULES.has(obj.inRule as InOutRule)) {
+    out.inRule = obj.inRule as InOutRule
+  }
+  if (VALID_IN_OUT_RULES.has(obj.outRule as InOutRule)) {
+    out.outRule = obj.outRule as InOutRule
+  }
+  if (typeof obj.fatBull === 'boolean') {
+    out.fatBull = obj.fatBull
+  }
+  if (
+    typeof obj.zeroOneMaxRounds === 'number' &&
+    Number.isFinite(obj.zeroOneMaxRounds) &&
+    obj.zeroOneMaxRounds >= 5 &&
+    obj.zeroOneMaxRounds <= 30
+  ) {
+    out.zeroOneMaxRounds = Math.floor(obj.zeroOneMaxRounds)
+  }
+  if (VALID_CRICKET_VARIANTS.has(obj.cricketVariant as CricketVariant)) {
+    out.cricketVariant = obj.cricketVariant as CricketVariant
+  }
+  if (
+    typeof obj.cricketMaxRounds === 'number' &&
+    Number.isFinite(obj.cricketMaxRounds) &&
+    obj.cricketMaxRounds >= 5 &&
+    obj.cricketMaxRounds <= 30
+  ) {
+    out.cricketMaxRounds = Math.floor(obj.cricketMaxRounds)
+  }
+  if (VALID_MATCH_LENGTHS.has(obj.matchLength as MatchLength)) {
+    out.matchLength = obj.matchLength as MatchLength
+  }
+  if (VALID_MATCH_FORMATS.has(obj.matchFormat as MatchFormat)) {
+    out.matchFormat = obj.matchFormat as MatchFormat
+  }
+  if (obj.customLegPlan === null) {
+    out.customLegPlan = null
+  } else if (
+    Array.isArray(obj.customLegPlan) &&
+    (obj.customLegPlan.length === 3 || obj.customLegPlan.length === 5) &&
+    obj.customLegPlan.every((item) =>
+      VALID_LEG_PLAN_ITEMS.has(item as LegGameType | 'choice'),
+    )
+  ) {
+    out.customLegPlan = obj.customLegPlan as Array<LegGameType | 'choice'>
+  }
+  if (VALID_PRACTICE_MODES.has(obj.practiceMode as PracticeMode)) {
+    out.practiceMode = obj.practiceMode as PracticeMode
+  }
+  if (VALID_ATC_VARIANTS.has(obj.aroundTheClockVariant as AroundTheClockVariant)) {
+    out.aroundTheClockVariant = obj.aroundTheClockVariant as AroundTheClockVariant
+  }
+  if (VALID_PARTY_MODES.has(obj.partyMode as PartyMode)) {
+    out.partyMode = obj.partyMode as PartyMode
+  }
+
+  return Object.keys(out).length > 0 ? out : null
+}
+
+export function loadLastLobbySettings(): Partial<LobbyGameSettings> | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(LAST_SETTINGS_STORAGE_KEY)
+    if (!raw) return null
+    return parseLobbyGameSettings(JSON.parse(raw))
+  } catch {
+    return null
+  }
+}
+
+export function saveLastLobbySettings(settings: LobbyGameSettings): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(
+      LAST_SETTINGS_STORAGE_KEY,
+      JSON.stringify(settings),
     )
   } catch {
     // Ignore storage quota error

@@ -15,7 +15,7 @@ import {
   Users,
   UserX,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { buildLegPlan } from '../game/matchEngine'
 import { getPartyModeChineseName } from '../game/partyEngine'
 import {
@@ -38,7 +38,10 @@ import type {
 import {
   findUserProfileByName,
   loadLastLobbyPlayers,
+  loadLastLobbySettings,
   saveLastLobbyPlayers,
+  saveLastLobbySettings,
+  type LobbyGameSettings,
   type LobbyPlayerSlot,
   type UserProfile,
 } from '../storage/userRecords'
@@ -168,27 +171,89 @@ export function GameLobby({
   onManageUsers,
   onStartGame,
 }: GameLobbyProps) {
-  const [mode, setMode] = useState<GameConfig['mode']>('01')
+  const [savedSettings] = useState<Partial<LobbyGameSettings> | null>(() =>
+    loadLastLobbySettings(),
+  )
+  const [mode, setMode] = useState<GameConfig['mode']>(
+    () => savedSettings?.mode ?? '01',
+  )
   const [players, setPlayers] = useState<LobbyPlayerSlot[]>(() =>
     buildInitialPlayerSlots(savedUsers),
   )
-  const [zeroOneStart, setZeroOneStart] = useState<ZeroOneStartScore>(501)
-  const [inRule, setInRule] = useState<InOutRule>('open')
-  const [outRule, setOutRule] = useState<InOutRule>('open')
-  const [fatBull, setFatBull] = useState<boolean>(defaultFatBull)
-  const [zeroOneMaxRounds, setZeroOneMaxRounds] = useState<number>(15)
-  const [cricketVariant, setCricketVariant] =
-    useState<CricketVariant>('standard')
-  const [cricketMaxRounds, setCricketMaxRounds] = useState<number>(20)
-  const [matchLength, setMatchLength] = useState<MatchLength>(3)
-  const [matchFormat, setMatchFormat] = useState<MatchFormat>('medley')
+  const [zeroOneStart, setZeroOneStart] = useState<ZeroOneStartScore>(
+    () => savedSettings?.zeroOneStart ?? 501,
+  )
+  const [inRule, setInRule] = useState<InOutRule>(
+    () => savedSettings?.inRule ?? 'open',
+  )
+  const [outRule, setOutRule] = useState<InOutRule>(
+    () => savedSettings?.outRule ?? 'open',
+  )
+  const [fatBull, setFatBull] = useState<boolean>(
+    () => savedSettings?.fatBull ?? defaultFatBull,
+  )
+  const [zeroOneMaxRounds, setZeroOneMaxRounds] = useState<number>(
+    () => savedSettings?.zeroOneMaxRounds ?? 15,
+  )
+  const [cricketVariant, setCricketVariant] = useState<CricketVariant>(
+    () => savedSettings?.cricketVariant ?? 'standard',
+  )
+  const [cricketMaxRounds, setCricketMaxRounds] = useState<number>(
+    () => savedSettings?.cricketMaxRounds ?? 20,
+  )
+  const [matchLength, setMatchLength] = useState<MatchLength>(
+    () => savedSettings?.matchLength ?? 3,
+  )
+  const [matchFormat, setMatchFormat] = useState<MatchFormat>(
+    () => savedSettings?.matchFormat ?? 'medley',
+  )
   const [customLegPlan, setCustomLegPlan] = useState<Array<
     LegGameType | 'choice'
-  > | null>(null)
-  const [practiceMode, setPracticeMode] = useState<PracticeMode>('count_up')
+  > | null>(() => savedSettings?.customLegPlan ?? null)
+  const [practiceMode, setPracticeMode] = useState<PracticeMode>(
+    () => savedSettings?.practiceMode ?? 'count_up',
+  )
   const [aroundTheClockVariant, setAroundTheClockVariant] =
-    useState<AroundTheClockVariant>('all_bull')
-  const [partyMode, setPartyMode] = useState<PartyMode>('pirate_barrel')
+    useState<AroundTheClockVariant>(
+      () => savedSettings?.aroundTheClockVariant ?? 'all_bull',
+    )
+  const [partyMode, setPartyMode] = useState<PartyMode>(
+    () => savedSettings?.partyMode ?? 'pirate_barrel',
+  )
+
+  useEffect(() => {
+    saveLastLobbySettings({
+      mode,
+      zeroOneStart,
+      inRule,
+      outRule,
+      fatBull,
+      zeroOneMaxRounds,
+      cricketVariant,
+      cricketMaxRounds,
+      matchLength,
+      matchFormat,
+      customLegPlan,
+      practiceMode,
+      aroundTheClockVariant,
+      partyMode,
+    })
+  }, [
+    mode,
+    zeroOneStart,
+    inRule,
+    outRule,
+    fatBull,
+    zeroOneMaxRounds,
+    cricketVariant,
+    cricketMaxRounds,
+    matchLength,
+    matchFormat,
+    customLegPlan,
+    practiceMode,
+    aroundTheClockVariant,
+    partyMode,
+  ])
 
   const effectiveSlots: LobbyPlayerSlot[] =
     mode === 'match' && players.length < 2
@@ -315,6 +380,22 @@ export function GameLobby({
   const handleLaunchGame = () => {
     if (hasDuplicatePlayers) return
     saveLastLobbyPlayers(effectiveSlots)
+    saveLastLobbySettings({
+      mode,
+      zeroOneStart,
+      inRule,
+      outRule,
+      fatBull,
+      zeroOneMaxRounds,
+      cricketVariant,
+      cricketMaxRounds,
+      matchLength,
+      matchFormat,
+      customLegPlan,
+      practiceMode,
+      aroundTheClockVariant,
+      partyMode,
+    })
     onStartGame(previewConfig)
   }
 

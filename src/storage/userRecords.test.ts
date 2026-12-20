@@ -21,6 +21,7 @@ import {
   computeUserLiveRating,
   findUserProfileByName,
   getSessionSingleLegRating,
+  parseLobbyGameSettings,
   recordPracticeRound,
   setUserCustomSoundClip,
   toLocalDateKey,
@@ -442,5 +443,51 @@ describe('User Profiles & Daily Practice Records', () => {
     // 75 PPR (= 25.00 PPD) on official 100% table -> Rt 10.00!
     expect(live100.zeroOnePPD).toBeCloseTo(25, 4)
     expect(live100.rating).toBe(10)
+  })
+
+  it('validates and preserves last-played lobby game settings (e.g. 501 Master Out, Cricket, Practice, Party)', () => {
+    const parsed = parseLobbyGameSettings({
+      mode: '01',
+      zeroOneStart: 501,
+      inRule: 'open',
+      outRule: 'master',
+      fatBull: false,
+      zeroOneMaxRounds: 20,
+      cricketVariant: 'cutthroat',
+      cricketMaxRounds: 15,
+      matchLength: 5,
+      matchFormat: 'medley',
+      customLegPlan: ['01', 'cricket', '01', 'cricket', 'choice'],
+      practiceMode: 'around_the_clock',
+      aroundTheClockVariant: 'double_only',
+      partyMode: 'brick_breaker',
+    })
+
+    expect(parsed).toEqual({
+      mode: '01',
+      zeroOneStart: 501,
+      inRule: 'open',
+      outRule: 'master',
+      fatBull: false,
+      zeroOneMaxRounds: 20,
+      cricketVariant: 'cutthroat',
+      cricketMaxRounds: 15,
+      matchLength: 5,
+      matchFormat: 'medley',
+      customLegPlan: ['01', 'cricket', '01', 'cricket', 'choice'],
+      practiceMode: 'around_the_clock',
+      aroundTheClockVariant: 'double_only',
+      partyMode: 'brick_breaker',
+    })
+
+    // Ignores invalid / corrupted fields gracefully
+    const sanitized = parseLobbyGameSettings({
+      mode: 'invalid_mode',
+      zeroOneStart: 999,
+      outRule: 'master',
+      customLegPlan: ['01', 'invalid'],
+    })
+    expect(sanitized).toEqual({ outRule: 'master' })
+    expect(parseLobbyGameSettings(null)).toBeNull()
   })
 })
