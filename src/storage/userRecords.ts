@@ -1,7 +1,14 @@
 import { getHitScore, type DartHit } from '../board/types'
 import type { AwardId } from '../game/awards'
+import { getPartyModeChineseName } from '../game/partyEngine'
 import {
+  getAroundTheClockVariantMeta,
+  getPracticeModeTitle,
+} from '../game/practiceEngine'
+import {
+  calculateCricketRating,
   calculateDartsliveRating,
+  calculateZeroOneRating,
   getFlightFromRating,
   type FlightInfo,
 } from '../game/rating'
@@ -47,6 +54,50 @@ export interface UserProfile {
   soundConfig?: UserSoundConfig
 }
 
+export interface LegRoundEntry {
+  round: number
+  /** Compact dart labels (e.g., ["S11", "S17", "S8"] or ["D-BULL", "S-BULL", "S15"]) */
+  darts: string[]
+  /** Points delta for this round (01 points scored, Cricket points, Practice points) */
+  pointsDelta: number
+  /** Effective Cricket marks delta for this round */
+  marksDelta: number
+  /** Score right after this round (01: remaining score; Cricket/Practice/Party: cumulative score) */
+  scoreAfter: number
+  busted?: boolean
+  awardId?: AwardId | null
+}
+
+export interface LegPlayerSummary {
+  name: string
+  rank: number
+  won: boolean
+  finalScore: number
+  dartsThrown: number
+  ppd?: number
+  ppr?: number
+  mpr?: number
+  ppd80?: number
+  ppr80?: number
+  mpr80?: number
+  rating80?: number | null
+  rating100?: number | null
+  sBullCount: number
+  dBullCount: number
+  tripleCount: number
+  awards: AwardId[]
+  rounds: LegRoundEntry[]
+}
+
+export interface LegDetailSnapshot {
+  gameTitle: string
+  kind: ActiveLegState['kind']
+  startScore?: number
+  outRule?: string
+  maxRounds: number
+  participants: LegPlayerSummary[]
+}
+
 export interface SessionRecord {
   id: string
   /** Local calendar date YYYY-MM-DD */
@@ -79,6 +130,8 @@ export interface SessionRecord {
   awards: AwardId[]
   /** Cricket 5/6/7/8/9-count rounds */
   cricketCounts?: CricketCountMap
+  /** Full single-leg multi-player breakdown (rankings, round-by-round darts & score trajectory) */
+  legDetail?: LegDetailSnapshot
 }
 
 export interface DailySummary {
@@ -542,6 +595,275 @@ function computeCricket80Stats(
 }
 
 /**
+ * Computes single-leg DARTSLIVE Rating (1.00 - 18.00) for a single SessionRecord
+ * using either 80% or 100% stats mode. Returns null for non-rated practice modes.
+ */
+export function getSessionSingleLegRating(
+  record: SessionRecord,
+  mode: RatingStatsMode = '80',
+): number | null {
+  if (record.kind === '301' || record.kind === '501' || record.kind === '701') {
+    const ppr = mode === '80' ? (record.ppr80 ?? record.ppr) : record.ppr
+    return ppr !== undefined && record.dartsThrown > 0
+      ? calculateZeroOneRating(ppr)
+      : null
+  }
+  if (record.kind === 'cricket' || record.kind === 'cricket_count_up') {
+    const mpr =
+      record.kind === 'cricket' && mode === '80'
+        ? (record.mpr80 ?? record.mpr)
+        : record.mpr
+    return mpr !== undefined && record.dartsThrown > 0
+      ? calculateCricketRating(mpr)
+      : null
+  }
+  return null
+}
+
+function getLegDisplayTitle(leg: ActiveLegState): string {
+  if (leg.kind === '01') return String(leg.startScore)
+  if (leg.kind === 'cricket') {
+    return leg.variant === 'standard'
+      ? 'STANDARD CRICKET'
+      : leg.variant === 'cutthroat'
+        ? 'CUT-THROAT CRICKET'
+        : 'NO SCORE CRICKET'
+  }
+  if (leg.kind === 'practice') {
+    if (leg.practiceMode === 'around_the_clock') {
+      const meta = getAroundTheClockVariantMeta(leg.aroundTheClockVariant)
+      return `AROUND THE CLOCK (${meta.shortLabel})`
+    }
+    return getPracticeModeTitle(leg.practiceMode)
+  }
+  return getPartyModeChineseName(leg.partyMode)
+}
+
+/**
+ * Builds a complete, ranked per-leg breakdown (stats, single-leg 80%/100% ratings,
+ * round-by-round darts, and score trajectory) for both the live Post-Leg Summary
+ * and Daily Records Game Detail view.
+ */
+export function buildLegDetailSnapshot(leg: ActiveLegState): LegDetailSnapshot {
+  const gameTitle = getLegDisplayTitle(leg)
+
+  const rawParticipants: Array<Omit<LegPlayerSummary, 'rank'> & { sortKey: number }> =
+    leg.players.map((player, pIdx) => {
+      const playerHistory = leg.history.filter((h) => h.playerIndex === pIdx)
+      const allDarts = playerHistory.flatMap((h) => h.darts)
+      const { sBullCount, dBullCount, tripleCount } = countHitsStats(allDarts)
+      const awards = playerHistory
+        .map((h) => h.award?.id)
+        .filter((id): id is AwardId => Boolean(id))
+      const won = leg.winnerIndex === pIdx
+
+      if (leg.kind === '01') {
+        const zPlayer = leg.players[pIdx]
+        const ppd =
+          zPlayer.dartsThrown > 0
+            ? zPlayer.pointsScored / zPlayer.dartsThrown
+            : 0
+        const ppr = ppd * 3
+        const { darts80, ppd80, ppr80 } = computeZeroOne80Stats(
+          leg.startScore,
+          playerHistory,
+        )
+        const effPpd80 = darts80 > 0 ? ppd80 : ppd
+        const effPpr80 = darts80 > 0 ? ppr80 : ppr
+
+        let running: number = leg.startScore
+        const rounds: LegRoundEntry[] = playerHistory.map((turn) => {
+          const scored = turn.busted ? 0 : turn.pointsDelta
+          running = Math.max(0, running - scored)
+          return {
+            round: turn.round,
+            darts: turn.darts.map((d) => d.label),
+            pointsDelta: scored,
+            marksDelta: 0,
+            scoreAfter: running,
+            busted: turn.busted || undefined,
+            awardId: turn.award?.id ?? null,
+          }
+        })
+
+        return {
+          name: player.name,
+          won,
+          finalScore: player.score,
+          dartsThrown: player.dartsThrown,
+          ppd,
+          ppr,
+          ppd80: effPpd80,
+          ppr80: effPpr80,
+          rating80: player.dartsThrown > 0 ? calculateZeroOneRating(effPpr80) : null,
+          rating100: player.dartsThrown > 0 ? calculateZeroOneRating(ppr) : null,
+          sBullCount,
+          dBullCount,
+          tripleCount,
+          awards,
+          rounds,
+          // Lower remaining score ranks higher (winner always rank 1)
+          sortKey: won ? -1_000_000 : player.score,
+        }
+      }
+
+      if (leg.kind === 'cricket') {
+        const cPlayer = leg.players[pIdx]
+        const mpr =
+          cPlayer.dartsThrown > 0
+            ? (cPlayer.totalMarks / cPlayer.dartsThrown) * 3
+            : 0
+        const { darts80, mpr80 } = computeCricket80Stats(
+          playerHistory,
+          leg.maxRounds,
+        )
+        const effMpr80 = darts80 > 0 ? mpr80 : mpr
+
+        let running = 0
+        const rounds: LegRoundEntry[] = playerHistory.map((turn) => {
+          running += turn.pointsDelta
+          return {
+            round: turn.round,
+            darts: turn.darts.map((d) => d.label),
+            pointsDelta: turn.pointsDelta,
+            marksDelta: turn.marksDelta,
+            scoreAfter: running,
+            awardId: turn.award?.id ?? null,
+          }
+        })
+
+        return {
+          name: player.name,
+          won,
+          finalScore: player.score,
+          dartsThrown: player.dartsThrown,
+          mpr,
+          mpr80: effMpr80,
+          rating80: player.dartsThrown > 0 ? calculateCricketRating(effMpr80) : null,
+          rating100: player.dartsThrown > 0 ? calculateCricketRating(mpr) : null,
+          sBullCount,
+          dBullCount,
+          tripleCount,
+          awards,
+          rounds,
+          // Winner first, then by score (lower in cutthroat, higher in standard) or MPR
+          sortKey: won
+            ? -1_000_000
+            : leg.variant === 'cutthroat'
+              ? player.score - mpr * 10
+              : -player.score - mpr * 10,
+        }
+      }
+
+      if (leg.kind === 'practice') {
+        const prPlayer = leg.players[pIdx]
+        const ppd =
+          prPlayer.dartsThrown > 0 ? prPlayer.score / prPlayer.dartsThrown : 0
+        const ppr = ppd * 3
+        const mpr =
+          leg.practiceMode === 'cricket_count_up' && prPlayer.dartsThrown > 0
+            ? (prPlayer.totalMarks / prPlayer.dartsThrown) * 3
+            : undefined
+
+        let running = leg.practiceMode === 'half_it' ? 40 : 0
+        const rounds: LegRoundEntry[] = playerHistory.map((turn) => {
+          if (turn.busted && leg.practiceMode === 'half_it') {
+            running = Math.ceil(running / 2)
+          } else {
+            running += turn.pointsDelta
+          }
+          return {
+            round: turn.round,
+            darts: turn.darts.map((d) => d.label),
+            pointsDelta: turn.pointsDelta,
+            marksDelta: turn.marksDelta,
+            scoreAfter: running,
+            busted: turn.busted || undefined,
+            awardId: turn.award?.id ?? null,
+          }
+        })
+
+        return {
+          name: player.name,
+          won,
+          finalScore: player.score,
+          dartsThrown: player.dartsThrown,
+          ppd,
+          ppr,
+          mpr,
+          rating80:
+            mpr !== undefined && player.dartsThrown > 0
+              ? calculateCricketRating(mpr)
+              : null,
+          rating100:
+            mpr !== undefined && player.dartsThrown > 0
+              ? calculateCricketRating(mpr)
+              : null,
+          sBullCount,
+          dBullCount,
+          tripleCount,
+          awards,
+          rounds,
+          sortKey: won ? -1_000_000 : -player.score,
+        }
+      }
+
+      // Party mode snapshot (for live Post-Leg Summary overlay)
+      let running = leg.partyMode === 'pirate_barrel' ? 300 : 0
+      const rounds: LegRoundEntry[] = playerHistory.map((turn) => {
+        running += turn.pointsDelta
+        return {
+          round: turn.round,
+          darts: turn.darts.map((d) => d.label),
+          pointsDelta: turn.pointsDelta,
+          marksDelta: 0,
+          scoreAfter: running,
+          busted: turn.busted || undefined,
+          awardId: turn.award?.id ?? null,
+        }
+      })
+
+      return {
+        name: player.name,
+        won,
+        finalScore: player.score,
+        dartsThrown: player.dartsThrown,
+        sBullCount,
+        dBullCount,
+        tripleCount,
+        awards,
+        rounds,
+        sortKey: won ? -1_000_000 : -player.score,
+      }
+    })
+
+  rawParticipants.sort((a, b) => a.sortKey - b.sortKey)
+
+  const participants: LegPlayerSummary[] = rawParticipants.map((item, idx) => {
+    const { sortKey: _ignored, ...rest } = item
+    void _ignored
+    return {
+      ...rest,
+      rank: idx + 1,
+    }
+  })
+
+  return {
+    gameTitle,
+    kind: leg.kind,
+    startScore:
+      leg.kind === '01'
+        ? leg.startScore
+        : leg.kind === 'practice' && leg.practiceMode === 'half_it'
+          ? 40
+          : 0,
+    outRule: leg.kind === '01' ? leg.outRule : undefined,
+    maxRounds: leg.maxRounds,
+    participants,
+  }
+}
+
+/**
  * Extracts per-player SessionRecords from a completed 01 or Cricket leg.
  */
 export function buildRecordsFromCompletedLeg(
@@ -553,6 +875,7 @@ export function buildRecordsFromCompletedLeg(
   const dateKey = toLocalDateKey(now)
   const timestamp = now.getTime()
   const isTracked = (idx: number) => playerTracked?.[idx] !== false
+  const legDetail = buildLegDetailSnapshot(leg)
 
   if (leg.kind === '01') {
     return leg.players
@@ -593,6 +916,7 @@ export function buildRecordsFromCompletedLeg(
           bullCount,
           tripleCount,
           awards,
+          legDetail,
         } satisfies SessionRecord
       })
       .filter((r) => r !== null)
@@ -648,6 +972,7 @@ export function buildRecordsFromCompletedLeg(
           awards,
           cricketCounts:
             leg.practiceMode === 'cricket_count_up' ? cricketCounts : undefined,
+          legDetail,
         } satisfies SessionRecord
       })
       .filter((r) => r !== null)
@@ -699,6 +1024,7 @@ export function buildRecordsFromCompletedLeg(
         tripleCount,
         awards,
         cricketCounts,
+        legDetail,
       } satisfies SessionRecord
     })
     .filter((r) => r !== null)

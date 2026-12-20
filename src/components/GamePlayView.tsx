@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  BarChart3,
   Bluetooth,
   Crown,
   Gamepad2,
@@ -25,7 +26,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createDartHit } from '../board/dartsliveProtocol'
 import { getHitScore, type DartHit } from '../board/types'
 import { getCheckoutSuggestion } from '../game/checkout'
@@ -62,12 +63,18 @@ import {
   type ZeroOneState,
 } from '../game/types'
 import { getZeroOnePPD, getZeroOnePPR } from '../game/zeroOneEngine'
+import { getFlightFromRating } from '../game/rating'
+import {
+  buildLegDetailSnapshot,
+  type RatingStatsMode,
+} from '../storage/userRecords'
 import { CricketMarkIcon } from './CricketMarkIcon'
 import { DeciderLegCard } from './DeciderLegCard'
 import { InteractiveDartboard } from './InteractiveDartboard'
 import { PartyCabinetStage } from './PartyCabinetStage'
 import { PlayerAvatar } from './PlayerAvatar'
 import { AnimatedCounter } from './ReactBitsUI'
+import { SessionDetailModal } from './SessionDetailModal'
 
 export interface GameSystemControls {
   connectionLabel: string
@@ -131,6 +138,7 @@ interface GamePlayViewProps {
   onExitToLobby: () => void
   systemControls?: GameSystemControls
   onlineHud?: OnlineMatchHudInfo | null
+  ratingStatsMode?: RatingStatsMode
 }
 
 const CABINET_PLAYER_THEMES = [
@@ -1295,10 +1303,16 @@ export function GamePlayView({
   onExitToLobby,
   systemControls,
   onlineHud = null,
+  ratingStatsMode = '80',
 }: GamePlayViewProps) {
   const [manualBoardOpen, setManualBoardOpen] = useState(false)
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [expiredHitKey, setExpiredHitKey] = useState<number>(0)
+  const [summaryStatsOverride, setSummaryStatsOverride] =
+    useState<RatingStatsMode | null>(null)
+  const [detailModalOpen, setDetailModalOpen] = useState(false)
+
+  const summaryStatsMode = summaryStatsOverride ?? ratingStatsMode
 
   // Show 1.1s zoomed dartboard hit animation in 01 / Cricket / Practice.
   // In Party mode, the circular dartboard IS the main stage, so keep it unobstructed
@@ -1321,6 +1335,11 @@ export function GamePlayView({
 
   const isMultiLeg = match.legPlan.length > 1
   const leg = match.activeLeg
+  const legSummarySnapshot = useMemo(
+    () =>
+      leg && match.legWinnerIndex !== null ? buildLegDetailSnapshot(leg) : null,
+    [leg, match.legWinnerIndex],
+  )
   const turnDarts = leg?.turnDarts ?? []
   const waitingForChange = leg?.waitingForChange ?? false
   const fatBull =
@@ -1715,106 +1734,358 @@ export function GamePlayView({
               </div>
             )}
 
-            {/* === LEG WINNER / MATCH CHAMPION OVERLAY (Official DARTSLIVE Victory Frame) === */}
+            {/* === LEG WINNER / MATCH CHAMPION OVERLAY (Official DARTSLIVE Victory Frame + Post-Leg Stats Summary) === */}
             {match.legWinnerIndex !== null && (
-              <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/86 backdrop-blur-sm p-4">
-                <div className="animate-award-pop dl-panel w-full max-w-xl rounded-2xl border-2 border-red-500/80 p-6 sm:p-8 text-center shadow-[0_0_70px_rgba(220,38,38,0.35)]">
+              <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/88 backdrop-blur-sm p-3 sm:p-4">
+                <div className="animate-award-pop dl-panel w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl border-2 border-red-500/80 p-5 sm:p-7 text-center shadow-[0_0_70px_rgba(220,38,38,0.35)]">
                   <div className="space-y-4">
-                  <div className="inline-flex items-center gap-2 bg-gradient-to-r from-red-600 to-amber-500 px-5 py-1 text-xs sm:text-sm font-black tracking-[0.18em] text-white uppercase shadow-lg">
-                    {match.matchWinnerIndex !== null ? (
-                      <>
-                        <Crown className="h-4 w-4" />
-                        MATCH CHAMPION
-                      </>
-                    ) : (
-                      <>
-                        <Trophy className="h-4 w-4" />
-                        LEG {match.currentLegIndex + 1} WINNER
-                      </>
+                    <div className="inline-flex items-center gap-2 bg-gradient-to-r from-red-600 to-amber-500 px-5 py-1 text-xs sm:text-sm font-black tracking-[0.18em] text-white uppercase shadow-lg">
+                      {match.matchWinnerIndex !== null ? (
+                        <>
+                          <Crown className="h-4 w-4" />
+                          MATCH CHAMPION
+                        </>
+                      ) : (
+                        <>
+                          <Trophy className="h-4 w-4" />
+                          LEG {match.currentLegIndex + 1} WINNER
+                        </>
+                      )}
+                    </div>
+
+                    {playerAvatars?.[match.legWinnerIndex] && (
+                      <div className="flex justify-center">
+                        <PlayerAvatar
+                          name={match.config.players[match.legWinnerIndex] ?? ''}
+                          avatarDataUrl={playerAvatars[match.legWinnerIndex]}
+                          size="lg"
+                          className="ring-4 ring-amber-400/80 shadow-xl shadow-amber-500/25"
+                        />
+                      </div>
                     )}
-                  </div>
 
-                  {playerAvatars?.[match.legWinnerIndex] && (
-                    <div className="flex justify-center">
-                      <PlayerAvatar
-                        name={match.config.players[match.legWinnerIndex] ?? ''}
-                        avatarDataUrl={playerAvatars[match.legWinnerIndex]}
-                        size="xl"
-                        className="ring-4 ring-amber-400/80 shadow-xl shadow-amber-500/25"
-                      />
-                    </div>
-                  )}
+                    <h2 className="text-2xl sm:text-4xl font-black italic text-white drop-shadow">
+                      {leg.kind === 'party' &&
+                      leg.loserIndex !== null &&
+                      match.config.players.length === 1
+                        ? `💥 ${getPartyModeChineseName(leg.partyMode)} 挑戰結束！`
+                        : leg.kind === 'practice' &&
+                            match.config.players.length === 1
+                          ? `🎉 ${getPracticeModeTitle(leg.practiceMode)} 完成！${
+                              leg.practiceMode === 'around_the_clock'
+                                ? `${leg.players[0].dartsThrown} 鏢通關`
+                                : `總分 ${leg.players[0].score}`
+                            }`
+                          : `🎉 ${match.config.players[match.legWinnerIndex]} 獲勝！`}
+                    </h2>
 
-                  <h2 className="text-3xl sm:text-5xl font-black italic text-white drop-shadow">
-                    {leg.kind === 'party' &&
-                    leg.loserIndex !== null &&
-                    match.config.players.length === 1
-                      ? `💥 ${getPartyModeChineseName(leg.partyMode)} 挑戰結束！`
-                      : leg.kind === 'practice' &&
-                          match.config.players.length === 1
-                        ? `🎉 ${getPracticeModeTitle(leg.practiceMode)} 完成！${
-                            leg.practiceMode === 'around_the_clock'
-                              ? `${leg.players[0].dartsThrown} 鏢通關`
-                              : `總分 ${leg.players[0].score}`
-                          }`
-                        : `🎉 ${match.config.players[match.legWinnerIndex]} 獲勝！`}
-                  </h2>
+                    {leg.kind === 'party' && leg.lastActionBanner && (
+                      <div className="rounded-xl border border-fuchsia-400/40 bg-fuchsia-500/15 px-4 py-2 text-sm sm:text-base font-bold text-fuchsia-100">
+                        {leg.lastActionBanner}
+                      </div>
+                    )}
 
-                  {leg.kind === 'party' && leg.lastActionBanner && (
-                    <div className="rounded-xl border border-fuchsia-400/40 bg-fuchsia-500/15 px-4 py-2 text-sm sm:text-base font-bold text-fuchsia-100">
-                      {leg.lastActionBanner}
-                    </div>
-                  )}
+                    {isMultiLeg && (
+                      <div className="flex flex-wrap items-center justify-center gap-2.5 text-sm font-mono text-slate-200">
+                        {match.config.players.map((name, i) => (
+                          <span
+                            key={i}
+                            className="rounded-lg bg-black/75 border border-white/12 px-3.5 py-1"
+                          >
+                            {name}:{' '}
+                            <strong className="text-amber-300 text-base">
+                              {match.legWins[i]}
+                            </strong>
+                          </span>
+                        ))}
+                      </div>
+                    )}
 
-                  {isMultiLeg && (
-                    <div className="flex flex-wrap items-center justify-center gap-3 text-base font-mono text-slate-200">
-                      {match.config.players.map((name, i) => (
-                        <span
-                          key={i}
-                          className="rounded-lg bg-black/75 border border-white/12 px-4 py-1.5"
-                        >
-                          {name}:{' '}
-                          <strong className="text-amber-300 text-lg">
-                            {match.legWins[i]}
-                          </strong>
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                    {/* === POST-LEG PERFORMANCE SUMMARY (PPR / MPR / Single-Leg Rating) === */}
+                    {legSummarySnapshot && (
+                      <div className="rounded-xl border border-white/12 bg-slate-950/85 p-3.5 sm:p-4 text-left space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-black uppercase tracking-[0.16em] text-slate-300">
+                              本局數據總結 · {legSummarySnapshot.gameTitle}
+                            </span>
+                          </div>
+                          {(leg.kind === '01' || leg.kind === 'cricket') && (
+                            <div className="inline-flex rounded-full bg-slate-900 p-0.5 border border-white/10 text-[11px] font-black">
+                              <button
+                                type="button"
+                                onClick={() => setSummaryStatsOverride('80')}
+                                className={`rounded-full px-2.5 py-0.5 transition ${
+                                  summaryStatsMode === '80'
+                                    ? 'bg-red-600 text-white shadow'
+                                    : 'text-slate-400 hover:text-white'
+                                }`}
+                              >
+                                80% STATS
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSummaryStatsOverride('100')}
+                                className={`rounded-full px-2.5 py-0.5 transition ${
+                                  summaryStatsMode === '100'
+                                    ? 'bg-indigo-500 text-white shadow'
+                                    : 'text-slate-400 hover:text-white'
+                                }`}
+                              >
+                                100% STATS
+                              </button>
+                            </div>
+                          )}
+                        </div>
 
-                  <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-                    {match.matchWinnerIndex === null ? (
-                      <button
-                        type="button"
-                        onClick={() => onStartNextLeg()}
-                        className="rb-cta-shimmer relative overflow-hidden inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-500 px-6 py-3 text-base font-black text-white shadow-[0_0_24px_rgba(220,38,38,0.45)] hover:brightness-110 transition"
-                      >
-                        進入第 {match.currentLegIndex + 2} 局 (Next Leg) →
-                      </button>
-                    ) : (
-                      <>
+                        <div className="divide-y divide-white/8">
+                          {legSummarySnapshot.participants.map((p) => {
+                            const pIdx = match.config.players.findIndex(
+                              (n) => n === p.name,
+                            )
+                            const avatarUrl =
+                              pIdx >= 0 ? playerAvatars?.[pIdx] : undefined
+                            const singleRating =
+                              summaryStatsMode === '80'
+                                ? p.rating80
+                                : p.rating100
+                            const flight =
+                              singleRating != null
+                                ? getFlightFromRating(singleRating)
+                                : null
+                            const totalMarks = p.rounds.reduce(
+                              (sum, r) => sum + r.marksDelta,
+                              0,
+                            )
+                            const displayPpr =
+                              leg.kind === '01'
+                                ? summaryStatsMode === '80'
+                                  ? (p.ppr80 ?? p.ppr)
+                                  : p.ppr
+                                : p.ppr
+                            const displayPpd =
+                              leg.kind === '01'
+                                ? summaryStatsMode === '80'
+                                  ? (p.ppd80 ?? p.ppd)
+                                  : p.ppd
+                                : p.ppd
+                            const displayMpr =
+                              leg.kind === 'cricket'
+                                ? summaryStatsMode === '80'
+                                  ? (p.mpr80 ?? p.mpr)
+                                  : p.mpr
+                                : p.mpr
+
+                            return (
+                              <div
+                                key={p.name}
+                                className={`flex flex-wrap items-center justify-between gap-3 py-2.5 px-2 rounded-lg ${
+                                  p.won ? 'bg-amber-500/[0.07]' : ''
+                                }`}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span className="w-6 shrink-0 flex justify-center">
+                                    {p.won ? (
+                                      <Crown className="h-4 w-4 text-amber-400" />
+                                    ) : (
+                                      <span className="text-xs font-black font-mono text-slate-500">
+                                        #{p.rank}
+                                      </span>
+                                    )}
+                                  </span>
+                                  {avatarUrl && (
+                                    <PlayerAvatar
+                                      name={p.name}
+                                      avatarDataUrl={avatarUrl}
+                                      size="sm"
+                                    />
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <span
+                                        className={`truncate text-sm sm:text-base font-black ${
+                                          p.won
+                                            ? 'text-amber-300'
+                                            : 'text-slate-100'
+                                        }`}
+                                      >
+                                        {p.name}
+                                      </span>
+                                      {p.won && (
+                                        <span className="rounded bg-emerald-500/20 border border-emerald-400/35 px-1.5 py-0.5 text-[10px] font-black text-emerald-300">
+                                          WIN
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] font-mono text-slate-400">
+                                      {p.dartsThrown} 鏢
+                                      {leg.kind === '01'
+                                        ? ` · 剩餘 ${p.finalScore}`
+                                        : leg.kind === 'cricket'
+                                          ? ` · ${totalMarks} Marks`
+                                          : leg.kind === 'practice' &&
+                                              leg.practiceMode ===
+                                                'around_the_clock'
+                                            ? ` · 通關 ${p.finalScore} 關`
+                                            : ` · 得分 ${p.finalScore}`}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2.5 sm:gap-3 font-mono ml-auto">
+                                  {leg.kind === '01' && (
+                                    <>
+                                      <div className="text-right">
+                                        <div className="text-[10px] font-bold text-slate-500">
+                                          PPR
+                                        </div>
+                                        <div className="text-sm sm:text-base font-black text-rose-300 tabular-nums">
+                                          {(displayPpr ?? 0).toFixed(2)}
+                                        </div>
+                                      </div>
+                                      <div className="text-right hidden sm:block">
+                                        <div className="text-[10px] font-bold text-slate-500">
+                                          PPD
+                                        </div>
+                                        <div className="text-sm font-bold text-slate-200 tabular-nums">
+                                          {(displayPpd ?? 0).toFixed(2)}
+                                        </div>
+                                      </div>
+                                    </>
+                                  )}
+
+                                  {(leg.kind === 'cricket' ||
+                                    (leg.kind === 'practice' &&
+                                      leg.practiceMode ===
+                                        'cricket_count_up')) && (
+                                    <div className="text-right">
+                                      <div className="text-[10px] font-bold text-slate-500">
+                                        MPR
+                                      </div>
+                                      <div className="text-sm sm:text-base font-black text-sky-300 tabular-nums">
+                                        {(displayMpr ?? 0).toFixed(2)}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {leg.kind === 'practice' &&
+                                    leg.practiceMode !== 'cricket_count_up' &&
+                                    leg.practiceMode !== 'around_the_clock' && (
+                                      <div className="text-right">
+                                        <div className="text-[10px] font-bold text-slate-500">
+                                          PPR
+                                        </div>
+                                        <div className="text-sm sm:text-base font-black text-emerald-300 tabular-nums">
+                                          {(p.ppr ?? 0).toFixed(1)}
+                                        </div>
+                                      </div>
+                                    )}
+
+                                  {leg.kind === 'party' && (
+                                    <div className="text-right">
+                                      <div className="text-[10px] font-bold text-slate-500">
+                                        SCORE
+                                      </div>
+                                      <div className="text-sm sm:text-base font-black text-fuchsia-300 tabular-nums">
+                                        {p.finalScore}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {singleRating != null && flight && (
+                                    <div className="flex items-center gap-1.5 rounded-lg border border-white/12 bg-slate-900/90 px-2.5 py-1">
+                                      <div className="text-right leading-tight">
+                                        <div className="text-[9px] font-bold uppercase text-slate-400">
+                                          單局 Rt
+                                        </div>
+                                        <div className="text-sm sm:text-base font-black text-white tabular-nums">
+                                          {singleRating.toFixed(2)}
+                                        </div>
+                                      </div>
+                                      <span
+                                        className={`rounded border px-1.5 py-0.5 text-xs font-black shadow ${flight.ribbonBg}`}
+                                      >
+                                        {flight.code}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+
+                        <div className="pt-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setDetailModalOpen(true)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-cyan-500/12 px-3 py-1.5 text-xs font-bold text-cyan-200 hover:bg-cyan-500/22 transition"
+                          >
+                            <BarChart3 className="h-3.5 w-3.5" />
+                            查看走勢圖與逐回合明細
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                      {match.matchWinnerIndex === null ? (
                         <button
                           type="button"
-                          onClick={onRematch}
+                          onClick={() => {
+                            setDetailModalOpen(false)
+                            onStartNextLeg()
+                          }}
                           className="rb-cta-shimmer relative overflow-hidden inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-500 px-6 py-3 text-base font-black text-white shadow-[0_0_24px_rgba(220,38,38,0.45)] hover:brightness-110 transition"
                         >
-                          <RotateCcw className="h-4 w-4" />
-                          再戰一場 (Rematch)
+                          進入第 {match.currentLegIndex + 2} 局 (Next Leg) →
                         </button>
-                        <button
-                          type="button"
-                          onClick={onExitToLobby}
-                          className="rounded-xl border border-white/15 bg-white/[0.06] px-5 py-3 text-base font-bold text-slate-200 hover:bg-white/[0.12] transition"
-                        >
-                          回遊戲大廳
-                        </button>
-                      </>
-                    )}
-                  </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDetailModalOpen(false)
+                              onRematch()
+                            }}
+                            className="rb-cta-shimmer relative overflow-hidden inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-500 px-6 py-3 text-base font-black text-white shadow-[0_0_24px_rgba(220,38,38,0.45)] hover:brightness-110 transition"
+                          >
+                            <RotateCcw className="h-4 w-4" />
+                            再戰一場 (Rematch)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDetailModalOpen(false)
+                              onExitToLobby()
+                            }}
+                            className="rounded-xl border border-white/15 bg-white/[0.06] px-5 py-3 text-base font-bold text-slate-200 hover:bg-white/[0.12] transition"
+                          >
+                            回遊戲大廳
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
             )}
+
+            {/* === LIVE POST-LEG GAME DETAIL MODAL === */}
+            {detailModalOpen &&
+              match.legWinnerIndex !== null &&
+              legSummarySnapshot && (
+                <SessionDetailModal
+                  liveSnapshot={legSummarySnapshot}
+                  focusPlayerName={
+                    onlineHud
+                      ? match.config.players[onlineHud.localPlayerIndex]
+                      : match.config.players[match.legWinnerIndex]
+                  }
+                  defaultStatsMode={summaryStatsMode}
+                  onClose={() => setDetailModalOpen(false)}
+                />
+              )}
           </div>
 
           {/* Bottom Official DARTSLIVE Player Bar */}

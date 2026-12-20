@@ -3378,6 +3378,7 @@ export default function App() {
               onRematch={() => handleRematch()}
               onExitToLobby={handleExitToLobby}
               onlineHud={onlineMatchHud}
+              ratingStatsMode={ratingStatsMode}
               systemControls={{
                 connectionLabel: statusBadge.text,
                 connectionCls: statusBadge.cls,

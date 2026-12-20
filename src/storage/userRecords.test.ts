@@ -15,15 +15,18 @@ import {
   appendCompletedLegRecords,
   buildAllTimeSummary,
   buildDailySummaries,
+  buildLegDetailSnapshot,
   clearAllUserCustomSounds,
   clearUserCustomSoundClip,
   computeUserLiveRating,
   findUserProfileByName,
+  getSessionSingleLegRating,
   recordPracticeRound,
   setUserCustomSoundClip,
   toLocalDateKey,
   updateUserAvatar,
   updateUserSoundPreset,
+  type SessionRecord,
   type UserRecordsStore,
 } from './userRecords'
 
@@ -272,5 +275,114 @@ describe('User Profiles & Daily Practice Records', () => {
     expect(stats80.zeroOnePPR).toBeCloseTo(150, 2)
     expect(stats100.zeroOnePPR).toBeCloseTo((301 / 12) * 3, 2)
     expect(stats80.rating!).toBeGreaterThan(stats100.rating!)
+
+    // Single-leg rating reflects 80% vs 100% difference cleanly
+    const single80 = getSessionSingleLegRating(store.records[0], '80')
+    const single100 = getSessionSingleLegRating(store.records[0], '100')
+    expect(single80).not.toBeNull()
+    expect(single100).not.toBeNull()
+    expect(single80!).toBeGreaterThan(single100!)
+  })
+
+  it('builds ranked multi-player LegDetailSnapshot with round trajectory and attaches it to SessionRecords', () => {
+    let store: UserRecordsStore = { users: [], records: [] }
+    let zState = createZeroOneState({
+      players: ['Victor', 'Vivian'],
+      startScore: 301,
+      inRule: 'open',
+      outRule: 'open',
+      fatBull: true,
+      maxRounds: 15,
+    })
+
+    // R1 Victor: T20, T20, T20 (180, TON_80 -> 121 remaining)
+    zState = applyZeroOneDart(zState, T20).state
+    zState = applyZeroOneDart(zState, T20).state
+    zState = applyZeroOneDart(zState, T20).state
+    zState = advanceZeroOneTurn(zState)
+
+    // R1 Vivian: S_BULL, S_BULL, S1 (101, LOW_TON -> 200 remaining)
+    zState = applyZeroOneDart(zState, S_BULL).state
+    zState = applyZeroOneDart(zState, S_BULL).state
+    zState = applyZeroOneDart(zState, S1).state
+    zState = advanceZeroOneTurn(zState)
+
+    // R2 Victor: T20, T20, S1 (121 -> 0 WIN!)
+    zState = applyZeroOneDart(zState, T20).state
+    zState = applyZeroOneDart(zState, T20).state
+    zState = applyZeroOneDart(zState, S1).state
+
+    const snapshot = buildLegDetailSnapshot(zState)
+    expect(snapshot.gameTitle).toBe('301')
+    expect(snapshot.startScore).toBe(301)
+    expect(snapshot.participants).toHaveLength(2)
+
+    // Winner ranked #1, opponent #2
+    expect(snapshot.participants[0].name).toBe('Victor')
+    expect(snapshot.participants[0].rank).toBe(1)
+    expect(snapshot.participants[0].won).toBe(true)
+    expect(snapshot.participants[0].finalScore).toBe(0)
+    expect(snapshot.participants[0].ppr).toBeCloseTo((301 / 6) * 3, 2)
+    expect(snapshot.participants[0].rating100).not.toBeNull()
+    expect(snapshot.participants[0].rounds).toHaveLength(2)
+    expect(snapshot.participants[0].rounds[0].pointsDelta).toBe(180)
+    expect(snapshot.participants[0].rounds[0].scoreAfter).toBe(121)
+    expect(snapshot.participants[0].rounds[0].awardId).toBe('TON_80')
+    expect(snapshot.participants[0].rounds[1].pointsDelta).toBe(121)
+    expect(snapshot.participants[0].rounds[1].scoreAfter).toBe(0)
+
+    expect(snapshot.participants[1].name).toBe('Vivian')
+    expect(snapshot.participants[1].rank).toBe(2)
+    expect(snapshot.participants[1].won).toBe(false)
+    expect(snapshot.participants[1].finalScore).toBe(200)
+    expect(snapshot.participants[1].rounds).toHaveLength(1)
+    expect(snapshot.participants[1].rounds[0].scoreAfter).toBe(200)
+
+    // Saved SessionRecords both carry legDetail
+    store = appendCompletedLegRecords(store, zState, new Date(2026, 11, 20, 22, 0, 0))
+    expect(store.records).toHaveLength(2)
+    expect(store.records[0].legDetail?.participants).toHaveLength(2)
+    expect(store.records[1].legDetail?.participants).toHaveLength(2)
+  })
+
+  it('computes single-leg Cricket MPR & rating and returns null for non-rated count_up', () => {
+    let cState = createCricketState({
+      players: ['Victor'],
+      variant: 'standard',
+      maxRounds: 20,
+    })
+    cState = applyCricketDart(cState, T20).state
+    cState = applyCricketDart(cState, T19).state
+    cState = applyCricketDart(cState, T18).state
+    cState = advanceCricketTurn(cState)
+    cState = applyCricketDart(cState, T17).state
+    cState = applyCricketDart(cState, T16).state
+    cState = applyCricketDart(cState, T15).state
+    cState = advanceCricketTurn(cState)
+    cState = applyCricketDart(cState, D_BULL).state
+    cState = applyCricketDart(cState, S_BULL).state
+
+    const snap = buildLegDetailSnapshot(cState)
+    expect(snap.participants[0].mpr).toBeCloseTo((21 / 8) * 3, 2)
+    expect(snap.participants[0].rating100).not.toBeNull()
+    expect(snap.participants[0].rating80).not.toBeNull()
+    expect(snap.participants[0].rounds).toHaveLength(3)
+    expect(snap.participants[0].rounds[0].marksDelta).toBe(9)
+
+    const nonRated: SessionRecord = {
+      id: 'rec-cu',
+      userName: 'Victor',
+      dateKey: '2026-12-20',
+      timestamp: Date.now(),
+      kind: 'count_up',
+      dartsThrown: 24,
+      pointsScored: 600,
+      bullCount: 6,
+      tripleCount: 2,
+      cricketMarks: 0,
+      awards: [],
+    }
+    expect(getSessionSingleLegRating(nonRated, '80')).toBeNull()
+    expect(getSessionSingleLegRating(nonRated, '100')).toBeNull()
   })
 })

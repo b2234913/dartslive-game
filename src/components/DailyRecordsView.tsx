@@ -3,6 +3,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Crown,
   Download,
   Flame,
   Music2,
@@ -17,21 +18,25 @@ import {
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { AwardId } from '../game/awards'
+import { getFlightFromRating } from '../game/rating'
 import {
   buildAllTimeSummary,
   buildDailySummaries,
   computeUserLiveRating,
   findUserProfileByName,
+  getSessionSingleLegRating,
   toLocalDateKey,
   type CricketMarkCountKey,
   type DailySummary,
   type RatingStatsMode,
   type SessionKind,
+  type SessionRecord,
   type UserRecordsStore,
 } from '../storage/userRecords'
 import type { SoundPreset, SoundSlot } from '../utils/sound'
 import { PlayerAvatar } from './PlayerAvatar'
 import { RatingGauge } from './RatingGauge'
+import { SessionDetailModal } from './SessionDetailModal'
 import { UserProfilePersonalizationCard } from './UserProfilePersonalizationCard'
 
 interface DailyRecordsViewProps {
@@ -69,47 +74,105 @@ const AWARD_DISPLAY_ORDER: Array<{ id: AwardId; label: string }> = [
   { id: 'ONE_BULL', label: 'NICE ONE (1 BULL)' },
 ]
 
-const KIND_BADGE: Record<SessionKind, { label: string; cls: string }> = {
+const SESSION_GROUP_ORDER: SessionKind[] = [
+  '501',
+  '701',
+  '301',
+  'cricket',
+  'count_up',
+  'cricket_count_up',
+  'shoot_out',
+  'half_it',
+  'around_the_clock',
+  'practice',
+]
+
+const SESSION_GROUP_META: Record<
+  SessionKind,
+  { title: string; headerCls: string; metricUnit: string }
+> = {
   '301': {
-    label: '301',
-    cls: 'border-red-500/40 bg-red-500/15 text-red-300',
+    title: '301',
+    headerCls: 'bg-gradient-to-r from-red-700 via-red-600 to-rose-700',
+    metricUnit: 'PPR',
   },
   '501': {
-    label: '501',
-    cls: 'border-red-500/40 bg-red-500/15 text-red-300',
+    title: '501',
+    headerCls: 'bg-gradient-to-r from-red-700 via-red-600 to-rose-700',
+    metricUnit: 'PPR',
   },
   '701': {
-    label: '701',
-    cls: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+    title: '701',
+    headerCls: 'bg-gradient-to-r from-rose-700 via-red-600 to-rose-800',
+    metricUnit: 'PPR',
   },
   cricket: {
-    label: 'CRICKET',
-    cls: 'border-sky-500/40 bg-sky-500/15 text-sky-300',
+    title: 'STANDARD CRICKET',
+    headerCls: 'bg-gradient-to-r from-blue-700 via-blue-600 to-sky-700',
+    metricUnit: 'MPR',
   },
   count_up: {
-    label: 'COUNT-UP',
-    cls: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+    title: 'COUNT-UP',
+    headerCls: 'bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-700',
+    metricUnit: 'SCORE',
   },
   cricket_count_up: {
-    label: 'CRK COUNT-UP',
-    cls: 'border-teal-500/40 bg-teal-500/15 text-teal-300',
+    title: 'CRICKET COUNT-UP',
+    headerCls: 'bg-gradient-to-r from-teal-700 via-cyan-600 to-sky-700',
+    metricUnit: 'MPR',
   },
   shoot_out: {
-    label: 'SHOOT OUT',
-    cls: 'border-purple-500/40 bg-purple-500/15 text-purple-300',
+    title: 'SHOOT OUT',
+    headerCls: 'bg-gradient-to-r from-purple-700 via-purple-600 to-fuchsia-700',
+    metricUnit: 'SCORE',
   },
   half_it: {
-    label: 'HALF-IT',
-    cls: 'border-orange-500/40 bg-orange-500/15 text-orange-300',
+    title: 'HALF-IT',
+    headerCls: 'bg-gradient-to-r from-orange-700 via-orange-600 to-amber-700',
+    metricUnit: 'SCORE',
   },
   around_the_clock: {
-    label: 'CLOCK',
-    cls: 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300',
+    title: 'AROUND THE CLOCK',
+    headerCls: 'bg-gradient-to-r from-indigo-700 via-indigo-600 to-blue-700',
+    metricUnit: 'DARTS',
   },
   practice: {
-    label: '自由練靶',
-    cls: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+    title: '自由練靶 (舊紀錄)',
+    headerCls: 'bg-gradient-to-r from-amber-700 via-amber-600 to-yellow-700',
+    metricUnit: 'PPR',
   },
+}
+
+function formatParticipantPrimaryMetric(
+  kind: SessionKind,
+  ratingStatsMode: RatingStatsMode,
+  p: {
+    ppr?: number
+    ppr80?: number
+    mpr?: number
+    mpr80?: number
+    finalScore: number
+    dartsThrown: number
+  },
+): string {
+  if (kind === '301' || kind === '501' || kind === '701') {
+    const val = ratingStatsMode === '80' ? (p.ppr80 ?? p.ppr) : p.ppr
+    return (val ?? 0).toFixed(2)
+  }
+  if (kind === 'cricket') {
+    const val = ratingStatsMode === '80' ? (p.mpr80 ?? p.mpr) : p.mpr
+    return (val ?? 0).toFixed(2)
+  }
+  if (kind === 'cricket_count_up') {
+    return `${(p.mpr ?? 0).toFixed(2)} (${p.finalScore}pt)`
+  }
+  if (kind === 'around_the_clock') {
+    return `${p.dartsThrown} 鏢`
+  }
+  if (kind === 'practice') {
+    return (p.ppr ?? 0).toFixed(1)
+  }
+  return `${p.finalScore}`
 }
 
 function formatClock(ts: number): string {
@@ -201,6 +264,9 @@ export function DailyRecordsView({
   const [todayKey] = useState(() => toLocalDateKey())
   const [viewScope, setViewScope] = useState<'day' | 'all'>('day')
   const [showAllSessions, setShowAllSessions] = useState(false)
+  const [selectedSession, setSelectedSession] = useState<SessionRecord | null>(
+    null,
+  )
   const [selectedDateKey, setSelectedDateKey] = useState<string>(() =>
     toLocalDateKey(),
   )
@@ -911,118 +977,242 @@ export function DailyRecordsView({
                   </div>
                 </div>
 
-                {/* Individual Sessions List (Day or All-Time with date stamp) */}
+                {/* DARTSLIVE-style Grouped Game Results ("結果") — click any game for round-by-round details */}
                 <div>
-                  <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-                    {viewScope === 'all'
-                      ? `全部場次明細 (${activeSummary.sessions.length})`
-                      : `當日場次明細 (${activeSummary.sessions.length})`}
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-black text-white">
+                        結果
+                      </span>
+                      <span className="text-xs font-bold text-slate-400">
+                        {viewScope === 'all'
+                          ? `全部對戰明細 (${activeSummary.sessions.length} 局)`
+                          : `當日逐局結果 (${activeSummary.sessions.length} 局)`}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-400">
+                      點擊任一局可查看單局 Rating、走勢圖與逐回合明細
+                    </span>
                   </div>
-                  <div className="rounded-xl border border-slate-800 bg-slate-950/60 divide-y divide-slate-800/70">
-                    {(viewScope === 'all' && !showAllSessions
-                      ? activeSummary.sessions.slice(0, 20)
-                      : activeSummary.sessions
-                    ).map((s) => {
-                      const badge = KIND_BADGE[s.kind]
-                      return (
-                        <div
-                          key={s.id}
-                          className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-slate-500">
-                              {viewScope === 'all'
-                                ? `${s.dateKey.slice(5)} ${formatClock(s.timestamp)}`
-                                : formatClock(s.timestamp)}
-                            </span>
-                            <span
-                              className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${badge.cls}`}
-                            >
-                              {badge.label}
-                            </span>
-                            {selectedUser === '__ALL__' && (
-                              <span className="font-bold text-slate-200">
-                                {s.userName}
-                              </span>
-                            )}
-                            {s.won !== undefined && (
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                  s.won
-                                    ? 'bg-emerald-500/20 text-emerald-300'
-                                    : 'bg-slate-800 text-slate-400'
-                                }`}
-                              >
-                                {s.won ? 'WIN' : 'LOSE'}
-                              </span>
-                            )}
-                          </div>
 
-                          <div className="flex items-center gap-2.5 font-mono">
-                            <span className="text-slate-300">
-                              {s.dartsThrown}鏢
-                            </span>
-                            {(s.kind === 'cricket' ||
-                              s.kind === 'cricket_count_up') &&
-                              s.mpr !== undefined && (
-                                <span className="text-sky-300">
-                                  MPR{' '}
-                                  {(s.kind === 'cricket' &&
-                                  ratingStatsMode === '80'
-                                    ? (s.mpr80 ?? s.mpr)
-                                    : s.mpr
-                                  ).toFixed(2)}
-                                  {s.kind === 'cricket_count_up'
-                                    ? ` (${s.pointsScored}pt)`
-                                    : ''}
-                                </span>
-                              )}
-                            {(s.kind === 'count_up' ||
-                              s.kind === 'shoot_out' ||
-                              s.kind === 'half_it') && (
-                              <span className="text-emerald-300">
-                                {s.pointsScored} pts
-                              </span>
-                            )}
-                            {s.kind === 'around_the_clock' && (
-                              <span className="text-indigo-300">
-                                {s.pointsScored} 關
-                              </span>
-                            )}
-                            {(s.kind === '301' ||
-                              s.kind === '501' ||
-                              s.kind === '701' ||
-                              s.kind === 'practice') &&
-                              s.ppr !== undefined && (
-                                <span className="text-red-300">
-                                  PPR{' '}
-                                  {(s.kind !== 'practice' &&
-                                  ratingStatsMode === '80'
-                                    ? (s.ppr80 ?? s.ppr)
-                                    : s.ppr
-                                  ).toFixed(1)}
-                                </span>
-                              )}
-                            <button
-                              type="button"
-                              onClick={() => onDeleteRecord(s.id)}
-                              className="text-slate-600 hover:text-rose-400 transition"
-                              title="刪除此筆紀錄"
+                  {(() => {
+                    const visibleSessions =
+                      viewScope === 'all' && !showAllSessions
+                        ? activeSummary.sessions.slice(0, 24)
+                        : activeSummary.sessions
+
+                    const grouped = SESSION_GROUP_ORDER.map((kind) => ({
+                      kind,
+                      meta: SESSION_GROUP_META[kind],
+                      items: visibleSessions.filter((s) => s.kind === kind),
+                    })).filter((g) => g.items.length > 0)
+
+                    return (
+                      <div className="space-y-4">
+                        {grouped.map((group) => (
+                          <div
+                            key={group.kind}
+                            className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/75 shadow-lg"
+                          >
+                            {/* Bold DARTSLIVE Mode Header Bar (e.g. Crimson 501 / Blue CRICKET) */}
+                            <div
+                              className={`flex items-center justify-between px-4 py-2 text-white ${group.meta.headerCls}`}
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm sm:text-base font-black tracking-wide">
+                                  {group.meta.title}
+                                </span>
+                                <span className="rounded-full bg-black/25 px-2 py-0.5 text-[11px] font-bold">
+                                  {group.items.length} 局
+                                </span>
+                              </div>
+                              <span className="text-[11px] font-black tracking-wider uppercase text-white/85 font-mono">
+                                {group.meta.metricUnit}
+                                {(group.kind === '301' ||
+                                  group.kind === '501' ||
+                                  group.kind === '701' ||
+                                  group.kind === 'cricket') &&
+                                  ` (${ratingStatsMode}%)`}
+                              </span>
+                            </div>
+
+                            {/* Individual Leg Cards */}
+                            <div className="divide-y divide-slate-800/90">
+                              {group.items.map((s) => {
+                                const singleRating = getSessionSingleLegRating(
+                                  s,
+                                  ratingStatsMode,
+                                )
+                                const flight =
+                                  singleRating !== null
+                                    ? getFlightFromRating(singleRating)
+                                    : null
+                                const participants =
+                                  s.legDetail?.participants ?? null
+
+                                return (
+                                  <div
+                                    key={s.id}
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={() => setSelectedSession(s)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault()
+                                        setSelectedSession(s)
+                                      }
+                                    }}
+                                    className="group cursor-pointer px-3.5 py-2.5 hover:bg-slate-900/90 transition"
+                                  >
+                                    {/* Top Meta Row: Time + Single-Leg Rating + Inspect + Delete */}
+                                    <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-800/60 text-[11px]">
+                                      <div className="flex items-center gap-2">
+                                        <span className="font-mono text-slate-400">
+                                          {viewScope === 'all'
+                                            ? `${s.dateKey.slice(5)} ${formatClock(s.timestamp)}`
+                                            : formatClock(s.timestamp)}
+                                        </span>
+                                        {selectedUser === '__ALL__' && (
+                                          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-300">
+                                            視角: {s.userName}
+                                          </span>
+                                        )}
+                                        {singleRating !== null && flight && (
+                                          <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-slate-900 px-1.5 py-0.5 font-mono">
+                                            <span className="text-[10px] text-slate-400">
+                                              單局 Rt.
+                                            </span>
+                                            <span className="font-black text-white tabular-nums">
+                                              {singleRating.toFixed(2)}
+                                            </span>
+                                            <span
+                                              className={`rounded border px-1 text-[10px] font-black ${flight.ribbonBg}`}
+                                            >
+                                              {flight.code}
+                                            </span>
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      <div className="flex items-center gap-2">
+                                        <span className="inline-flex items-center gap-0.5 text-cyan-400/80 group-hover:text-cyan-300 font-bold transition">
+                                          遊戲詳情
+                                          <ChevronRight className="h-3.5 w-3.5" />
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation()
+                                            onDeleteRecord(s.id)
+                                          }}
+                                          className="rounded p-1 text-slate-600 hover:bg-rose-500/15 hover:text-rose-400 transition"
+                                          title="刪除此筆紀錄"
+                                        >
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    {/* Participant Rows (DARTSLIVE 結果 Layout: Crown / Rank + Name + Stat) */}
+                                    {participants && participants.length > 0 ? (
+                                      <div className="space-y-1">
+                                        {participants.map((p) => {
+                                          const isOwner = p.name === s.userName
+                                          return (
+                                            <div
+                                              key={p.name}
+                                              className="flex items-center justify-between gap-2 py-0.5 text-sm"
+                                            >
+                                              <div className="flex items-center gap-2.5 min-w-0">
+                                                <span className="w-5 shrink-0 flex items-center justify-center">
+                                                  {p.won ? (
+                                                    <Crown className="h-4 w-4 text-amber-400" />
+                                                  ) : (
+                                                    <span className="text-xs font-mono font-bold text-slate-500">
+                                                      {p.rank}
+                                                    </span>
+                                                  )}
+                                                </span>
+                                                <span
+                                                  className={`truncate ${
+                                                    isOwner
+                                                      ? 'font-black text-rose-400'
+                                                      : 'font-semibold text-slate-200'
+                                                  }`}
+                                                >
+                                                  {p.name}
+                                                </span>
+                                              </div>
+                                              <span
+                                                className={`font-mono font-black tabular-nums ${
+                                                  isOwner
+                                                    ? 'text-rose-400'
+                                                    : 'text-sky-300'
+                                                }`}
+                                              >
+                                                {formatParticipantPrimaryMetric(
+                                                  s.kind,
+                                                  ratingStatsMode,
+                                                  p,
+                                                )}
+                                              </span>
+                                            </div>
+                                          )
+                                        })}
+                                      </div>
+                                    ) : (
+                                      /* Legacy record without legDetail snapshot */
+                                      <div className="flex items-center justify-between gap-2 py-0.5 text-sm">
+                                        <div className="flex items-center gap-2.5 min-w-0">
+                                          <span className="w-5 shrink-0 flex items-center justify-center">
+                                            {s.won ? (
+                                              <Crown className="h-4 w-4 text-amber-400" />
+                                            ) : (
+                                              <span className="text-xs font-mono font-bold text-slate-500">
+                                                —
+                                              </span>
+                                            )}
+                                          </span>
+                                          <span className="truncate font-black text-rose-400">
+                                            {s.userName}
+                                          </span>
+                                          <span className="text-[11px] font-mono text-slate-500">
+                                            ({s.dartsThrown}鏢)
+                                          </span>
+                                        </div>
+                                        <span className="font-mono font-black tabular-nums text-rose-400">
+                                          {formatParticipantPrimaryMetric(
+                                            s.kind,
+                                            ratingStatsMode,
+                                            {
+                                              ppr: s.ppr,
+                                              ppr80: s.ppr80,
+                                              mpr: s.mpr,
+                                              mpr80: s.mpr80,
+                                              finalScore: s.pointsScored,
+                                              dartsThrown: s.dartsThrown,
+                                            },
+                                          )}
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+                                )
+                              })}
+                            </div>
                           </div>
-                        </div>
-                      )
-                    })}
-                  </div>
+                        ))}
+                      </div>
+                    )
+                  })()}
+
                   {viewScope === 'all' &&
                     !showAllSessions &&
-                    activeSummary.sessions.length > 20 && (
+                    activeSummary.sessions.length > 24 && (
                       <button
                         type="button"
                         onClick={() => setShowAllSessions(true)}
-                        className="mt-2 w-full rounded-xl border border-slate-700 bg-slate-900 py-2 text-xs font-bold text-slate-300 hover:border-cyan-400/50 hover:text-white transition"
+                        className="mt-3 w-full rounded-xl border border-slate-700 bg-slate-900 py-2 text-xs font-bold text-slate-300 hover:border-cyan-400/50 hover:text-white transition"
                       >
                         顯示全部 {activeSummary.sessions.length} 筆歷史場次
                       </button>
@@ -1033,6 +1223,15 @@ export function DailyRecordsView({
           </div>
         </section>
       </div>
+
+      {/* === DARTSLIVE-STYLE SINGLE-GAME DETAIL MODAL === */}
+      {selectedSession && (
+        <SessionDetailModal
+          record={selectedSession}
+          defaultStatsMode={ratingStatsMode}
+          onClose={() => setSelectedSession(null)}
+        />
+      )}
     </div>
   )
 }
