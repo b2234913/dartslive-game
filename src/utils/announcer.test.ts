@@ -7,7 +7,9 @@ import {
   buildYouRequireSegments,
   buildYouRequireSpeech,
   getEmotionTone,
+  getVoiceClipUrl,
   numberToEnglishWords,
+  resolveKnownClipId,
   UNIFIED_VOICE_PITCH,
   YOU_REQUIRE_PAUSE_MS,
 } from './announcer'
@@ -152,5 +154,24 @@ describe('English 3-dart result announcer', () => {
     expect(
       buildCricketRoundSpeechSegments(9, whiteHorse).map((s) => s.text),
     ).toEqual(['White horse'])
+  })
+
+  it('maps scores, Cricket marks, awards, and callouts to unified pre-recorded MP3 clip IDs', () => {
+    expect(buildRoundSpeechSegments(60, null)[0].clipId).toBe('num_60')
+    expect(buildRoundSpeechSegments(180, null)[0].clipId).toBe('num_180')
+    expect(buildRoundSpeechSegments(240, null)[0].clipId).toBeUndefined()
+
+    expect(buildCricketRoundSpeechSegments(0, null)[0].clipId).toBe('marks_0')
+    expect(buildCricketRoundSpeechSegments(9, null)[0].clipId).toBe('marks_9')
+
+    const reqSegs = buildYouRequireSegments(170)
+    expect(reqSegs[0].clipId).toBe('you_require')
+    expect(reqSegs[1].clipId).toBe('num_170')
+
+    expect(resolveKnownClipId('One hundred')).toBe('num_100')
+    expect(resolveKnownClipId('ready')).toBe('ready')
+    expect(resolveKnownClipId('Half it')).toBe('half_it')
+    expect(resolveKnownClipId('Boom!')).toBe('boom')
+    expect(getVoiceClipUrl('award_ton_80')).toMatch(/voices\/en-gb\/award_ton_80\.mp3$/)
   })
 })

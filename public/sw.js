@@ -1,7 +1,7 @@
 // Network-first Service Worker for DARTSLIVE Home Web PWA
 // Ensures Chrome/Edge/Android PWA installability while always fetching fresh updates when online.
 
-const CACHE_NAME = 'dartslive-home-pwa-v3'
+const CACHE_NAME = 'dartslive-home-pwa-v4'
 const APP_SHELL = ['./', './index.html', './manifest.webmanifest']
 
 self.addEventListener('install', (event) => {
@@ -34,6 +34,22 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url)
   // Only handle same-origin http/https requests
   if (url.origin !== self.location.origin) return
+
+  // Cache-first for immutable pre-recorded announcer voice MP3 clips
+  if (url.pathname.includes('/voices/en-gb/') && url.pathname.endsWith('.mp3')) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(request)
+        if (cached) return cached
+        const response = await fetch(request)
+        if (response && response.status === 200 && response.type === 'basic') {
+          void cache.put(request, response.clone()).catch(() => undefined)
+        }
+        return response
+      }),
+    )
+    return
+  }
 
   event.respondWith(
     fetch(request)

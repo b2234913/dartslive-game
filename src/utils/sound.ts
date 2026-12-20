@@ -207,6 +207,15 @@ function getAudioEngine(): {
   }
 }
 
+/**
+ * Exposes the shared, user-gesture-unlocked Web AudioContext so the voice
+ * announcer can play unified pre-recorded MP3 voice clips with full iOS Safari
+ * volume control and zero autoplay blocking.
+ */
+export function getSharedAudioContext(): AudioContext | null {
+  return getAudioEngine()?.ctx ?? null
+}
+
 function ensureCustomSoundsLoaded(): void {
   if (customLoaded || typeof window === 'undefined') return
   customLoaded = true

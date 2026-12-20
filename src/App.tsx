@@ -153,7 +153,6 @@ import {
   announceYouRequire,
   cancelPendingSpeech,
   initSpeechVoices,
-  isSpeechSupported,
   speakEnglish,
 } from './utils/announcer'
 import {
@@ -2277,8 +2276,8 @@ export default function App() {
     setVoiceEnabled(next)
     if (next) {
       speakEnglish('ready')
-    } else if (isSpeechSupported()) {
-      window.speechSynthesis.cancel()
+    } else {
+      cancelPendingSpeech()
     }
   }
 
