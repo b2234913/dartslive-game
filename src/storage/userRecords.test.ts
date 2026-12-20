@@ -385,4 +385,62 @@ describe('User Profiles & Daily Practice Records', () => {
     expect(getSessionSingleLegRating(nonRated, '80')).toBeNull()
     expect(getSessionSingleLegRating(nonRated, '100')).toBeNull()
   })
+
+  it('computes rolling Live Stats using arithmetic mean of per-game stats & official 100% table', () => {
+    // Two 01 games with different dart counts:
+    // Game 1: 9 darts, PPR = 90.0 (PPD = 30.0)
+    // Game 2: 27 darts, PPR = 60.0 (PPD = 20.0)
+    // Official per-game mean PPR = (90 + 60) / 2 = 75.0 (PPD = 25.00)
+    // (Total-darts weighted would have been 67.5 PPR = 22.50 PPD)
+    const records: SessionRecord[] = [
+      {
+        id: 'g1',
+        userName: 'Victor',
+        dateKey: '2026-12-20',
+        timestamp: 1000,
+        kind: '501',
+        won: true,
+        dartsThrown: 9,
+        pointsScored: 270,
+        cricketMarks: 0,
+        ppd: 30,
+        ppr: 90,
+        ppd80: 30,
+        ppr80: 90,
+        bullCount: 0,
+        tripleCount: 0,
+        awards: [],
+      },
+      {
+        id: 'g2',
+        userName: 'Victor',
+        dateKey: '2026-12-20',
+        timestamp: 2000,
+        kind: '501',
+        won: true,
+        dartsThrown: 27,
+        pointsScored: 540,
+        cricketMarks: 0,
+        ppd: 20,
+        ppr: 60,
+        ppd80: 20,
+        ppr80: 60,
+        bullCount: 0,
+        tripleCount: 0,
+        awards: [],
+      },
+    ]
+
+    const live80 = computeUserLiveRating(records, 'Victor', '80')
+    const live100 = computeUserLiveRating(records, 'Victor', '100')
+
+    expect(live80.zeroOnePPR).toBeCloseTo(75, 4)
+    expect(live80.zeroOnePPD).toBeCloseTo(25, 4)
+    // 75 PPR on 80% table -> Rt 9.00
+    expect(live80.rating).toBe(9)
+
+    // 75 PPR (= 25.00 PPD) on official 100% table -> Rt 10.00!
+    expect(live100.zeroOnePPD).toBeCloseTo(25, 4)
+    expect(live100.rating).toBe(10)
+  })
 })

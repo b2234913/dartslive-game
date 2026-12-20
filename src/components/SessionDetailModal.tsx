@@ -62,21 +62,21 @@ function buildFallbackSnapshotFromRecord(
 
   const rating80 = is01
     ? ppr80 !== undefined && record.dartsThrown > 0
-      ? calculateZeroOneRating(ppr80)
+      ? calculateZeroOneRating(ppr80, '80')
       : null
     : isCricket || record.kind === 'cricket_count_up'
       ? mpr80 !== undefined && record.dartsThrown > 0
-        ? calculateCricketRating(mpr80)
+        ? calculateCricketRating(mpr80, '80')
         : null
       : null
 
   const rating100 = is01
     ? record.ppr !== undefined && record.dartsThrown > 0
-      ? calculateZeroOneRating(record.ppr)
+      ? calculateZeroOneRating(record.ppr, '100')
       : null
     : isCricket || record.kind === 'cricket_count_up'
       ? record.mpr !== undefined && record.dartsThrown > 0
-        ? calculateCricketRating(record.mpr)
+        ? calculateCricketRating(record.mpr, '100')
         : null
       : null
 
@@ -360,10 +360,26 @@ export function SessionDetailModal({
     isCricket ||
     (snapshot.kind === 'practice' && activeParticipant.mpr !== undefined)
 
-  const displayRating =
-    statsMode === '80'
-      ? (activeParticipant.rating80 ?? activeParticipant.rating100 ?? null)
-      : (activeParticipant.rating100 ?? activeParticipant.rating80 ?? null)
+  // Dynamically calculate single-leg rating from participant stats using the
+  // official 80% or 100% conversion table (ensures even legacy saved records update cleanly)
+  const displayRating = (() => {
+    if (activeParticipant.dartsThrown <= 0) return null
+    if (is01) {
+      const ppr =
+        statsMode === '80'
+          ? (activeParticipant.ppr80 ?? activeParticipant.ppr)
+          : activeParticipant.ppr
+      return ppr !== undefined ? calculateZeroOneRating(ppr, statsMode) : null
+    }
+    if (isCricket || activeParticipant.mpr !== undefined) {
+      const mpr =
+        isCricket && statsMode === '80'
+          ? (activeParticipant.mpr80 ?? activeParticipant.mpr)
+          : activeParticipant.mpr
+      return mpr !== undefined ? calculateCricketRating(mpr, statsMode) : null
+    }
+    return null
+  })()
   const ratingSplit =
     displayRating !== null ? splitRatingDisplay(displayRating) : null
   const flight =
@@ -377,10 +393,17 @@ export function SessionDetailModal({
           : (activeParticipant.ppr ?? 0)
       const ppd =
         statsMode === '80'
-          ? (activeParticipant.ppd80 ?? activeParticipant.ppd ?? 0)
-          : (activeParticipant.ppd ?? 0)
+          ? (activeParticipant.ppd80 ?? activeParticipant.ppd ?? ppr / 3)
+          : (activeParticipant.ppd ?? ppr / 3)
+      if (statsMode === '100') {
+        return {
+          label: 'PPD (100% STATS)',
+          value: ppd.toFixed(2),
+          subLabel: `PPR ${ppr.toFixed(2)}`,
+        }
+      }
       return {
-        label: 'PPR (Points / Round)',
+        label: 'PPR (80% STATS)',
         value: ppr.toFixed(2),
         subLabel: `PPD ${ppd.toFixed(2)}`,
       }

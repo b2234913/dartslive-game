@@ -147,6 +147,7 @@ function formatParticipantPrimaryMetric(
   kind: SessionKind,
   ratingStatsMode: RatingStatsMode,
   p: {
+    ppd?: number
     ppr?: number
     ppr80?: number
     mpr?: number
@@ -156,7 +157,11 @@ function formatParticipantPrimaryMetric(
   },
 ): string {
   if (kind === '301' || kind === '501' || kind === '701') {
-    const val = ratingStatsMode === '80' ? (p.ppr80 ?? p.ppr) : p.ppr
+    if (ratingStatsMode === '100') {
+      const ppd = p.ppd ?? (p.ppr !== undefined ? p.ppr / 3 : 0)
+      return ppd.toFixed(2)
+    }
+    const val = p.ppr80 ?? p.ppr
     return (val ?? 0).toFixed(2)
   }
   if (kind === 'cricket') {
@@ -651,8 +656,8 @@ export function DailyRecordsView({
 
         <div className="mt-2.5 text-[11px] text-slate-400">
           {ratingStatsMode === '80'
-            ? '目前套用 80% Stats：01 剩餘分數 ≤20% 後凍結計分、Cricket 達 80% 關門後凍結，避免結鏢拖累 Rating'
-            : '目前套用 100% Stats：完整計算每場對局從開局到結鏢收尾的所有鏢數'}
+            ? '目前套用官方 80% 換算表（近 30 局逐場平均）：01 剩餘 ≤20% 凍結、Cricket 達 80% 凍結'
+            : '目前套用官方 100% 換算表（近 30 局逐場平均）：計入結鏢每一鏢，01 依官方以 PPD 顯示'}
         </div>
 
         {/* 3 Official DARTSLIVE Stat Columns */}
@@ -662,12 +667,17 @@ export function DailyRecordsView({
               01 GAMES
             </div>
             <div className="mt-1 text-2xl sm:text-3xl font-black font-mono tabular-nums text-white">
-              {liveStats.zeroOnePPR !== null
-                ? liveStats.zeroOnePPR.toFixed(2)
-                : '-.--'}
+              {ratingStatsMode === '100'
+                ? liveStats.zeroOnePPD !== null
+                  ? liveStats.zeroOnePPD.toFixed(2)
+                  : '-.--'
+                : liveStats.zeroOnePPR !== null
+                  ? liveStats.zeroOnePPR.toFixed(2)
+                  : '-.--'}
             </div>
             <div className="text-[11px] text-slate-500">
-              近 {liveStats.zeroOneGamesCount} 局 PPR ({ratingStatsMode}%)
+              近 {liveStats.zeroOneGamesCount} 局{' '}
+              {ratingStatsMode === '100' ? 'PPD (100%)' : 'PPR (80%)'}
             </div>
           </div>
 
@@ -919,11 +929,17 @@ export function DailyRecordsView({
                     </div>
                   </div>
                   <div className="rounded-xl bg-slate-950 border border-slate-800 p-2.5">
-                    <div className="text-[10px] text-red-400">01 PPR</div>
+                    <div className="text-[10px] text-red-400">
+                      {ratingStatsMode === '100' ? '01 PPD (100%)' : '01 PPR (80%)'}
+                    </div>
                     <div className="text-lg font-black font-mono text-white">
-                      {activeSummary.avgPPR !== null
-                        ? activeSummary.avgPPR.toFixed(2)
-                        : '-.--'}
+                      {ratingStatsMode === '100'
+                        ? activeSummary.avgPPD !== null
+                          ? activeSummary.avgPPD.toFixed(2)
+                          : '-.--'
+                        : activeSummary.avgPPR !== null
+                          ? activeSummary.avgPPR.toFixed(2)
+                          : '-.--'}
                     </div>
                   </div>
                   <div className="rounded-xl bg-slate-950 border border-slate-800 p-2.5">
@@ -1027,7 +1043,12 @@ export function DailyRecordsView({
                                 </span>
                               </div>
                               <span className="text-[11px] font-black tracking-wider uppercase text-white/85 font-mono">
-                                {group.meta.metricUnit}
+                                {(group.kind === '301' ||
+                                  group.kind === '501' ||
+                                  group.kind === '701') &&
+                                ratingStatsMode === '100'
+                                  ? 'PPD'
+                                  : group.meta.metricUnit}
                                 {(group.kind === '301' ||
                                   group.kind === '501' ||
                                   group.kind === '701' ||
@@ -1185,6 +1206,7 @@ export function DailyRecordsView({
                                             s.kind,
                                             ratingStatsMode,
                                             {
+                                              ppd: s.ppd,
                                               ppr: s.ppr,
                                               ppr80: s.ppr80,
                                               mpr: s.mpr,

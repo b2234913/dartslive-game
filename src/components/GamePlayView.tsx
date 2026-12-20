@@ -1933,26 +1933,46 @@ export function GamePlayView({
                                 </div>
 
                                 <div className="flex items-center gap-2.5 sm:gap-3 font-mono ml-auto">
-                                  {leg.kind === '01' && (
-                                    <>
-                                      <div className="text-right">
-                                        <div className="text-[10px] font-bold text-slate-500">
-                                          PPR
+                                  {leg.kind === '01' &&
+                                    (summaryStatsMode === '100' ? (
+                                      <>
+                                        <div className="text-right">
+                                          <div className="text-[10px] font-bold text-slate-500">
+                                            PPD
+                                          </div>
+                                          <div className="text-sm sm:text-base font-black text-rose-300 tabular-nums">
+                                            {(displayPpd ?? 0).toFixed(2)}
+                                          </div>
                                         </div>
-                                        <div className="text-sm sm:text-base font-black text-rose-300 tabular-nums">
-                                          {(displayPpr ?? 0).toFixed(2)}
+                                        <div className="text-right hidden sm:block">
+                                          <div className="text-[10px] font-bold text-slate-500">
+                                            PPR
+                                          </div>
+                                          <div className="text-sm font-bold text-slate-200 tabular-nums">
+                                            {(displayPpr ?? 0).toFixed(2)}
+                                          </div>
                                         </div>
-                                      </div>
-                                      <div className="text-right hidden sm:block">
-                                        <div className="text-[10px] font-bold text-slate-500">
-                                          PPD
+                                      </>
+                                    ) : (
+                                      <>
+                                        <div className="text-right">
+                                          <div className="text-[10px] font-bold text-slate-500">
+                                            PPR
+                                          </div>
+                                          <div className="text-sm sm:text-base font-black text-rose-300 tabular-nums">
+                                            {(displayPpr ?? 0).toFixed(2)}
+                                          </div>
                                         </div>
-                                        <div className="text-sm font-bold text-slate-200 tabular-nums">
-                                          {(displayPpd ?? 0).toFixed(2)}
+                                        <div className="text-right hidden sm:block">
+                                          <div className="text-[10px] font-bold text-slate-500">
+                                            PPD
+                                          </div>
+                                          <div className="text-sm font-bold text-slate-200 tabular-nums">
+                                            {(displayPpd ?? 0).toFixed(2)}
+                                          </div>
                                         </div>
-                                      </div>
-                                    </>
-                                  )}
+                                      </>
+                                    ))}
 
                                   {(leg.kind === 'cricket' ||
                                     (leg.kind === 'practice' &&

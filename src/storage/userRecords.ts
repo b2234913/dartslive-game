@@ -11,6 +11,7 @@ import {
   calculateZeroOneRating,
   getFlightFromRating,
   type FlightInfo,
+  type RatingStatsMode,
 } from '../game/rating'
 import {
   CRICKET_TARGETS,
@@ -20,7 +21,7 @@ import {
 } from '../game/types'
 import type { SoundPreset, SoundSlot } from '../utils/sound'
 
-export type RatingStatsMode = '80' | '100'
+export type { RatingStatsMode }
 
 export type SessionKind =
   | '301'
@@ -164,9 +165,11 @@ export interface UserLiveRatingStats {
   userName: string
   rating: number | null
   flight: FlightInfo | null
-  /** Rolling last 30 games 01 3-dart average (PPR) */
+  /** Rolling last 30 games 01 3-dart average (PPR) — arithmetic mean of per-game stats */
   zeroOnePPR: number | null
-  /** Rolling last 30 games Cricket MPR */
+  /** Rolling last 30 games 01 per-dart average (PPD = zeroOnePPR / 3, official 100% display unit) */
+  zeroOnePPD: number | null
+  /** Rolling last 30 games Cricket MPR — arithmetic mean of per-game stats */
   cricketMPR: number | null
   /** Rolling last 30 COUNT-UP average score (just like DARTSLIVE green COUNT-UP stat) */
   countUpAvg: number | null
@@ -605,7 +608,7 @@ export function getSessionSingleLegRating(
   if (record.kind === '301' || record.kind === '501' || record.kind === '701') {
     const ppr = mode === '80' ? (record.ppr80 ?? record.ppr) : record.ppr
     return ppr !== undefined && record.dartsThrown > 0
-      ? calculateZeroOneRating(ppr)
+      ? calculateZeroOneRating(ppr, mode)
       : null
   }
   if (record.kind === 'cricket' || record.kind === 'cricket_count_up') {
@@ -614,7 +617,7 @@ export function getSessionSingleLegRating(
         ? (record.mpr80 ?? record.mpr)
         : record.mpr
     return mpr !== undefined && record.dartsThrown > 0
-      ? calculateCricketRating(mpr)
+      ? calculateCricketRating(mpr, mode)
       : null
   }
   return null
@@ -695,8 +698,10 @@ export function buildLegDetailSnapshot(leg: ActiveLegState): LegDetailSnapshot {
           ppr,
           ppd80: effPpd80,
           ppr80: effPpr80,
-          rating80: player.dartsThrown > 0 ? calculateZeroOneRating(effPpr80) : null,
-          rating100: player.dartsThrown > 0 ? calculateZeroOneRating(ppr) : null,
+          rating80:
+            player.dartsThrown > 0 ? calculateZeroOneRating(effPpr80, '80') : null,
+          rating100:
+            player.dartsThrown > 0 ? calculateZeroOneRating(ppr, '100') : null,
           sBullCount,
           dBullCount,
           tripleCount,
@@ -739,8 +744,10 @@ export function buildLegDetailSnapshot(leg: ActiveLegState): LegDetailSnapshot {
           dartsThrown: player.dartsThrown,
           mpr,
           mpr80: effMpr80,
-          rating80: player.dartsThrown > 0 ? calculateCricketRating(effMpr80) : null,
-          rating100: player.dartsThrown > 0 ? calculateCricketRating(mpr) : null,
+          rating80:
+            player.dartsThrown > 0 ? calculateCricketRating(effMpr80, '80') : null,
+          rating100:
+            player.dartsThrown > 0 ? calculateCricketRating(mpr, '100') : null,
           sBullCount,
           dBullCount,
           tripleCount,
@@ -793,11 +800,11 @@ export function buildLegDetailSnapshot(leg: ActiveLegState): LegDetailSnapshot {
           mpr,
           rating80:
             mpr !== undefined && player.dartsThrown > 0
-              ? calculateCricketRating(mpr)
+              ? calculateCricketRating(mpr, '80')
               : null,
           rating100:
             mpr !== undefined && player.dartsThrown > 0
-              ? calculateCricketRating(mpr)
+              ? calculateCricketRating(mpr, '100')
               : null,
           sBullCount,
           dBullCount,
@@ -1171,27 +1178,51 @@ export function computeUserLiveRating(
 
   const use80 = statsMode === '80'
 
-  const zDarts = recent01.reduce(
-    (s, r) => s + (use80 ? (r.dartsThrown80 ?? r.dartsThrown) : r.dartsThrown),
-    0,
-  )
-  const zPts = recent01.reduce(
-    (s, r) =>
-      s + (use80 ? (r.pointsScored80 ?? r.pointsScored) : r.pointsScored),
-    0,
-  )
-  const zeroOnePPR = zDarts > 0 ? (zPts / zDarts) * 3 : null
+  // Official DARTSLIVE rolling-30 stats: arithmetic mean of each game's STATS
+  const zeroOnePerGamePPRs: number[] = []
+  for (const r of recent01) {
+    const ppr = use80
+      ? (r.ppr80 ??
+        r.ppr ??
+        ((r.dartsThrown80 ?? r.dartsThrown) > 0
+          ? ((r.pointsScored80 ?? r.pointsScored) /
+              (r.dartsThrown80 ?? r.dartsThrown)) *
+            3
+          : null))
+      : (r.ppr ??
+        (r.dartsThrown > 0 ? (r.pointsScored / r.dartsThrown) * 3 : null))
+    if (ppr !== null && r.dartsThrown > 0) {
+      zeroOnePerGamePPRs.push(ppr)
+    }
+  }
+  const zeroOnePPR =
+    zeroOnePerGamePPRs.length > 0
+      ? zeroOnePerGamePPRs.reduce((sum, v) => sum + v, 0) /
+        zeroOnePerGamePPRs.length
+      : null
+  const zeroOnePPD = zeroOnePPR !== null ? zeroOnePPR / 3 : null
 
-  const cDarts = recentCricket.reduce(
-    (s, r) => s + (use80 ? (r.dartsThrown80 ?? r.dartsThrown) : r.dartsThrown),
-    0,
-  )
-  const cMarks = recentCricket.reduce(
-    (s, r) =>
-      s + (use80 ? (r.cricketMarks80 ?? r.cricketMarks) : r.cricketMarks),
-    0,
-  )
-  const cricketMPR = cDarts > 0 ? (cMarks / cDarts) * 3 : null
+  const cricketPerGameMPRs: number[] = []
+  for (const r of recentCricket) {
+    const mpr = use80
+      ? (r.mpr80 ??
+        r.mpr ??
+        ((r.dartsThrown80 ?? r.dartsThrown) > 0
+          ? ((r.cricketMarks80 ?? r.cricketMarks) /
+              (r.dartsThrown80 ?? r.dartsThrown)) *
+            3
+          : null))
+      : (r.mpr ??
+        (r.dartsThrown > 0 ? (r.cricketMarks / r.dartsThrown) * 3 : null))
+    if (mpr !== null && r.dartsThrown > 0) {
+      cricketPerGameMPRs.push(mpr)
+    }
+  }
+  const cricketMPR =
+    cricketPerGameMPRs.length > 0
+      ? cricketPerGameMPRs.reduce((sum, v) => sum + v, 0) /
+        cricketPerGameMPRs.length
+      : null
 
   const countUpAvg =
     recentCountUp.length > 0
@@ -1203,7 +1234,7 @@ export function computeUserLiveRating(
   const pPts = recentPractice.reduce((s, r) => s + r.pointsScored, 0)
   const practicePPR = pDarts > 0 ? (pPts / pDarts) * 3 : null
 
-  const rating = calculateDartsliveRating(zeroOnePPR, cricketMPR)
+  const rating = calculateDartsliveRating(zeroOnePPR, cricketMPR, statsMode)
   const flight = rating !== null ? getFlightFromRating(rating) : null
   const totalDarts = filtered.reduce((s, r) => s + r.dartsThrown, 0)
 
@@ -1212,6 +1243,7 @@ export function computeUserLiveRating(
     rating,
     flight,
     zeroOnePPR,
+    zeroOnePPD,
     cricketMPR,
     countUpAvg,
     countUpGamesCount: recentCountUp.length,
@@ -1237,8 +1269,10 @@ function aggregateSessionsSummary(
   let wins = 0
   let zeroOneDarts = 0
   let zeroOnePoints = 0
+  const zeroOnePerGamePPRs: number[] = []
   let cricketDarts = 0
   let cricketMarks = 0
+  const cricketPerGameMPRs: number[] = []
   let practiceDarts = 0
   let practicePoints = 0
   let sBullCount = 0
@@ -1288,30 +1322,47 @@ function aggregateSessionsSummary(
       totalGames += 1
       if (s.won) wins += 1
       if (s.kind === 'cricket') {
-        cricketDarts += use80
-          ? (s.dartsThrown80 ?? s.dartsThrown)
-          : s.dartsThrown
-        cricketMarks += use80
-          ? (s.cricketMarks80 ?? s.cricketMarks)
-          : s.cricketMarks
+        const d = use80 ? (s.dartsThrown80 ?? s.dartsThrown) : s.dartsThrown
+        const m = use80 ? (s.cricketMarks80 ?? s.cricketMarks) : s.cricketMarks
+        cricketDarts += d
+        cricketMarks += m
+        const perGameMpr = use80
+          ? (s.mpr80 ?? s.mpr ?? (d > 0 ? (m / d) * 3 : null))
+          : (s.mpr ?? (d > 0 ? (m / d) * 3 : null))
+        if (perGameMpr !== null && s.dartsThrown > 0) {
+          cricketPerGameMPRs.push(perGameMpr)
+        }
       } else {
-        zeroOneDarts += use80
-          ? (s.dartsThrown80 ?? s.dartsThrown)
-          : s.dartsThrown
-        zeroOnePoints += use80
+        const d = use80 ? (s.dartsThrown80 ?? s.dartsThrown) : s.dartsThrown
+        const pts = use80
           ? (s.pointsScored80 ?? s.pointsScored)
           : s.pointsScored
+        zeroOneDarts += d
+        zeroOnePoints += pts
+        const perGamePpr = use80
+          ? (s.ppr80 ?? s.ppr ?? (d > 0 ? (pts / d) * 3 : null))
+          : (s.ppr ?? (d > 0 ? (pts / d) * 3 : null))
+        if (perGamePpr !== null && s.dartsThrown > 0) {
+          zeroOnePerGamePPRs.push(perGamePpr)
+        }
       }
     }
   }
 
-  const avgPPD = zeroOneDarts > 0 ? zeroOnePoints / zeroOneDarts : null
-  const avgPPR = avgPPD !== null ? avgPPD * 3 : null
+  const avgPPR =
+    zeroOnePerGamePPRs.length > 0
+      ? zeroOnePerGamePPRs.reduce((sum, v) => sum + v, 0) /
+        zeroOnePerGamePPRs.length
+      : null
+  const avgPPD = avgPPR !== null ? avgPPR / 3 : null
   const avgMPR =
-    cricketDarts > 0 ? (cricketMarks / cricketDarts) * 3 : null
+    cricketPerGameMPRs.length > 0
+      ? cricketPerGameMPRs.reduce((sum, v) => sum + v, 0) /
+        cricketPerGameMPRs.length
+      : null
   const practicePPR =
     practiceDarts > 0 ? (practicePoints / practiceDarts) * 3 : null
-  const dailyRating = calculateDartsliveRating(avgPPR, avgMPR)
+  const dailyRating = calculateDartsliveRating(avgPPR, avgMPR, statsMode)
 
   return {
     dateKey,

@@ -463,6 +463,7 @@ export default function App() {
               rating: null,
               flight: null,
               zeroOnePPR: null,
+              zeroOnePPD: null,
               cricketMPR: null,
               countUpAvg: null,
               countUpGamesCount: 0,
